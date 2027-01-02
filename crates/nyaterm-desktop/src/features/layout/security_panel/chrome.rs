@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg};
 
@@ -18,14 +19,14 @@ impl NyaTermApp {
             .flex_none()
             .border_t_1()
             .border_color(rgb(palette.border))
-            .bg(rgba((palette.primary << 8) | 0x1a))
+            .bg(rgb(palette.row_style().inactive))
             .px_3()
             .flex()
             .items_center()
             .justify_between()
             .gap_3()
             .cursor_pointer()
-            .hover(move |this| this.bg(rgba((palette.primary << 8) | 0x26)))
+            .hover(move |this| this.bg(rgb(palette.row_style().selected_hover)))
             .child(
                 div()
                     .min_w_0()
@@ -36,7 +37,7 @@ impl NyaTermApp {
                         div()
                             .size(px(24.))
                             .flex_none()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgba((palette.primary << 8) | 0x40))
                             .bg(self.shell_surface_color(palette.bg))
@@ -116,7 +117,9 @@ impl NyaTermApp {
             .when_some(
                 self.security.unlock_error().map(str::to_owned),
                 |this, error| {
-                    this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
+                    this.child(nyaterm_ui::presentation::forms::validation_message(
+                        palette, error,
+                    ))
                 },
             )
             .into_any_element()
@@ -164,7 +167,9 @@ impl NyaTermApp {
                     }),
             )
             .when_some(prompt.error.clone(), |this, error| {
-                this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
+                this.child(nyaterm_ui::presentation::forms::validation_message(
+                    palette, error,
+                ))
             })
             .into_any_element()
     }

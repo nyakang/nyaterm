@@ -1,4 +1,5 @@
 use gpui::{MouseButton, div, prelude::*, px, rgb, svg};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     ThemePalette,
     icons::{IconDef, connection_type_icon},
@@ -134,8 +135,9 @@ pub fn header_status_body(
         for card in hardware.cards {
             let utilization = format_optional_percent(card.utilization_percent);
             let utilization_color =
-                pressure_color(card.utilization_percent).unwrap_or(palette.text_muted);
-            let memory_color = pressure_color(card.memory_percent).unwrap_or(palette.text_muted);
+                pressure_color(palette, card.utilization_percent).unwrap_or(palette.text_muted);
+            let memory_color =
+                pressure_color(palette, card.memory_percent).unwrap_or(palette.text_muted);
             cards = cards.child(
                 div()
                     .min_w(px(92.))
@@ -151,11 +153,7 @@ pub fn header_status_body(
                             .items_center()
                             .gap_1()
                             .child(div().w(px(14.)).text_right().child(card.index.clone()))
-                            .child(header_mini_progress(
-                                card.utilization_percent,
-                                palette.primary,
-                                palette.border,
-                            ))
+                            .child(header_mini_progress(card.utilization_percent, palette))
                             .child(div().text_color(rgb(utilization_color)).child(utilization)),
                     )
                     .child(
@@ -164,11 +162,7 @@ pub fn header_status_body(
                             .items_center()
                             .gap_1()
                             .child(div().w(px(14.)))
-                            .child(header_mini_progress(
-                                card.memory_percent,
-                                palette.primary,
-                                palette.border,
-                            ))
+                            .child(header_mini_progress(card.memory_percent, palette))
                             .child(div().text_color(rgb(memory_color)).child(card.memory_text)),
                     ),
             );
@@ -184,7 +178,7 @@ pub fn header_status_body(
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .child(
@@ -265,7 +259,7 @@ pub fn header_status_body(
                         .flex_none()
                         .px(px(2.))
                         .text_color(rgb(palette.text_dimmed))
-                        .child("-"),
+                        .child("·"),
                 );
             }
             row = row.child(
@@ -297,14 +291,27 @@ pub fn header_status_body(
             this.child(connection_type_icon(palette, icon, false, 14.))
         })
         .whitespace_nowrap()
-        .child(div().min_w_0().truncate().child(content.label))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(rgb(palette.text))
+                .font_weight(nyaterm_ui::typography::UI_WEIGHT_ACTIVE)
+                .child(content.label),
+        )
         .into_any_element()
 }
 
-pub fn pressure_color(value: Option<f64>) -> Option<u32> {
+pub fn pressure_color(palette: ThemePalette, value: Option<f64>) -> Option<u32> {
     match value {
-        Some(value) if value >= 90. => Some(0xf87171),
-        Some(value) if value >= 75. => Some(0xf59e0b),
+        Some(value) if value >= 90. => Some(palette.status_on(
+            nyaterm_ui::visual::StatusTone::Danger,
+            palette.modern_status_pill_surface(),
+        )),
+        Some(value) if value >= 75. => Some(palette.status_on(
+            nyaterm_ui::visual::StatusTone::Warning,
+            palette.modern_status_pill_surface(),
+        )),
         _ => None,
     }
 }
@@ -398,16 +405,16 @@ pub fn hardware_card_limit(width: f32, cards: &[HeaderHardwareCard]) -> usize {
     fitting.clamp(1, viewport_limit)
 }
 
-fn header_mini_progress(value: Option<f64>, primary: u32, background: u32) -> impl IntoElement {
+fn header_mini_progress(value: Option<f64>, palette: ThemePalette) -> impl IntoElement {
     let width = value.unwrap_or(0.).clamp(0., 100.) * 0.3;
-    let color = pressure_color(value).unwrap_or(primary);
+    let color = pressure_color(palette, value).unwrap_or(palette.primary);
     div()
         .w(px(30.))
         .h(px(4.))
         .flex_none()
         .overflow_hidden()
         .rounded_full()
-        .bg(rgb(background))
+        .bg(rgb(palette.border))
         .child(
             div()
                 .w(px(width as f32))

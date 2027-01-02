@@ -94,6 +94,9 @@ pub(in crate::features) struct TransferBrowserPresentation {
 
 /// The queue's render state.
 pub(in crate::features) struct TransferQueuePresentation {
+    pub running_count: usize,
+    pub running_index: Option<usize>,
+    pub failed_count: usize,
     /// Already filtered to the active session and already ordered. Both used to
     /// happen in render, each with a full clone of every job.
     pub rows: Arc<[TransferJobRowSnapshot]>,
@@ -119,7 +122,27 @@ pub(in crate::features) struct TransferSnapshot {
     pub queue: TransferQueuePresentation,
 }
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+enum QueueVisibility {
+    #[default]
+    Auto,
+    Expanded,
+    Collapsed,
+}
+
+impl QueueVisibility {
+    fn collapsed(self, modern: bool, empty: bool) -> bool {
+        modern
+            && match self {
+                Self::Auto => empty,
+                Self::Expanded => false,
+                Self::Collapsed => true,
+            }
+    }
+}
+
 pub(in crate::features) struct TransferPanel {
+    queue_visibility: QueueVisibility,
     /// Weak, so the panel does not keep the app alive.
     app: WeakEntity<NyaTermApp>,
     snapshot: Option<TransferSnapshot>,
@@ -136,6 +159,7 @@ impl TransferPanel {
     pub(in crate::features) fn new(app: WeakEntity<NyaTermApp>) -> Self {
         Self {
             app,
+            queue_visibility: Default::default(),
             snapshot: None,
             queue_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(100.)),
             queue_positions: HashMap::new(),
@@ -180,6 +204,11 @@ impl TransferPanel {
             scroll.0.borrow_mut().last_item_size = None;
             self.queue_scroll.remeasure();
         }
+        if self.snapshot.as_ref().is_some_and(|old| {
+            old.browser.toolbar_target.session != snapshot.browser.toolbar_target.session
+        }) {
+            self.queue_visibility = QueueVisibility::Auto;
+        }
         self.queue_positions = snapshot
             .queue
             .rows
@@ -194,6 +223,25 @@ impl TransferPanel {
         });
         self.snapshot = Some(snapshot);
         cx.notify();
+    }
+
+    pub(super) fn queue_collapsed(&self, snapshot: &TransferSnapshot) -> bool {
+        self.queue_visibility
+            .collapsed(snapshot.chrome.modern, snapshot.queue.rows.is_empty())
+    }
+
+    pub(super) fn toggle_queue(&mut self, cx: &mut Context<Self>) {
+        if let Some(snapshot) = &self.snapshot
+            && snapshot.chrome.modern
+            && !snapshot.height_is_resizing
+        {
+            self.queue_visibility = if self.queue_collapsed(snapshot) {
+                QueueVisibility::Expanded
+            } else {
+                QueueVisibility::Collapsed
+            };
+            cx.notify();
+        }
     }
 
     pub(super) fn queue_row(&self, index: usize) -> Option<&TransferJobRowSnapshot> {
@@ -3807,5 +3855,23 @@ mod tests {
             "leased",
             "the deferred flush must still reach the panel"
         );
+    }
+}
+
+#[cfg(test)]
+mod queue_visibility_tests {
+    use super::QueueVisibility::{Auto, Collapsed, Expanded};
+
+    #[test]
+    fn automatic_and_manual_queue_modes_respect_layout_and_new_jobs() {
+        assert!(Auto.collapsed(true, true));
+        assert!(!Auto.collapsed(true, false));
+        for empty in [true, false] {
+            assert!(!Expanded.collapsed(true, empty));
+            assert!(Collapsed.collapsed(true, empty));
+            for mode in [Auto, Expanded, Collapsed] {
+                assert!(!mode.collapsed(false, empty));
+            }
+        }
     }
 }

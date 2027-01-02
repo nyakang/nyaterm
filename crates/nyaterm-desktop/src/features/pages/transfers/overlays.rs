@@ -1,5 +1,6 @@
 use super::menu_input::menu_input_boundary;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -97,7 +98,7 @@ impl NyaTermApp {
                         .top(px(menu_y))
                         .left(px(menu_x))
                         .w(px(190.))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(self.shell_surface_color(palette.bg))
@@ -198,7 +199,7 @@ fn transfer_job_menu_button(
         .px_2()
         .flex()
         .items_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(if enabled {
             rgb(palette.text)

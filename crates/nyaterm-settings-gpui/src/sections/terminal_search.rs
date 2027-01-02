@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 
 use gpui::{
@@ -85,7 +86,7 @@ pub fn render_online_search_engines_section(
                 .when(engines.is_empty(), |this| {
                     this.child(
                         div()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(palette.surface))
@@ -102,7 +103,7 @@ pub fn render_online_search_engines_section(
                 .when(!engines.is_empty(), |this| {
                     this.child(
                         div()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(palette.surface))
@@ -163,7 +164,7 @@ fn render_search_engine_row(
                         )))
                         .mt(px(2.))
                         .size(px(36.))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .bg(rgb(palette.bg))
                         .border_1()
                         .border_color(if icon_picker_open {
@@ -426,7 +427,7 @@ fn search_engine_icon_choice(
     div()
         .id(SharedString::from(id))
         .h(px(28.))
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(if selected {
             rgb(palette.primary)

@@ -1,9 +1,10 @@
 use gpui::{
     Context, IntoElement, MouseDownEvent, ParentElement as _, Render, Styled as _, Window, div, px,
-    rgb, rgba,
+    rgb,
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use crate::features::{NyaTermApp, runtime_jobs::ActivitySide, view_widgets::mono_icon};
 use crate::models::{
@@ -48,7 +49,8 @@ impl ActivityBarDragPreview {
 }
 
 impl Render for ActivityBarDragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = nyaterm_ui::visual::FloatingColors::current(cx);
         div()
             .pl(self.position.x - px(72.))
             .pt(self.position.y - px(18.))
@@ -60,18 +62,22 @@ impl Render for ActivityBarDragPreview {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .rounded_sm()
+                    .rounded(radius::CARD)
                     .border_1()
-                    .border_color(rgb(0x334155))
-                    .bg(rgba(0x151b24dd))
+                    .border_color(rgb(colors.border))
+                    .bg(rgb(colors.surface.background))
                     .shadow_lg()
-                    .child(mono_icon(self.payload.icon_path, rgb(0x93c5fd).into(), 14.))
+                    .child(mono_icon(
+                        self.payload.icon_path,
+                        rgb(colors.accent).into(),
+                        14.,
+                    ))
                     .child(
                         div()
                             .min_w_0()
                             .flex_1()
                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .text_color(rgb(0xc9d1d9))
+                            .text_color(rgb(colors.surface.text))
                             .child(truncate_preview(&self.payload.label, 16)),
                     ),
             )

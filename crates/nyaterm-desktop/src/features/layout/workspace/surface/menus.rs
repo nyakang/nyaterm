@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollArea, NyaSubmenuAim};
 use std::collections::{HashMap, HashSet};
@@ -573,7 +574,7 @@ impl NyaTermApp {
         div()
             .id("workspace-open-tabs-dropdown")
             .w(px(256.))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))
@@ -831,7 +832,7 @@ impl NyaTermApp {
                 "workspace-new-session-dropdown-{menu_id_suffix}"
             )))
             .w(px(NEW_SESSION_MENU_WIDTH))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))
@@ -968,7 +969,7 @@ impl NyaTermApp {
             )))
             .w(px(NEW_SESSION_SUBMENU_WIDTH))
             .child(parent_aim.panel())
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))

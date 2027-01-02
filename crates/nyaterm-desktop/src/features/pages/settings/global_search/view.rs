@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::models::SettingsTab;
 use gpui::{
     AnyElement, App, Context, Focusable as _, IntoElement, RenderOnce, WeakEntity, Window, canvas,
-    div, prelude::*, px, rgb, rgba,
+    div, prelude::*, px, rgb,
 };
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::global_search::{
@@ -79,7 +80,8 @@ impl RenderOnce for SearchAnchor {
             .debug_selector(move || format!("settings-anchor-{:?}-{}", id.tab, id.key))
             .when_some(focus, |el, focus| el.track_focus(&focus))
             .when(highlighted, |el| {
-                el.bg(rgba((palette.primary << 8) | 0x22)).rounded(px(4.))
+                el.bg(rgb(palette.row_style().selected))
+                    .rounded(radius::SMALL)
             })
             .when_some(notice, |el, label| {
                 el.child(
@@ -99,7 +101,7 @@ impl RenderOnce for SearchAnchor {
                         .inset_0()
                         .border_1()
                         .border_color(rgb(palette.primary))
-                        .rounded(px(4.)),
+                        .rounded(radius::SMALL),
                 )
             })
             .when_some(pending, |el, generation| {

@@ -7,6 +7,7 @@ use gpui::{
     px, rgb, rgba, svg,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaScrollable, NyaSelect, NyaSelectState, NyaTabItem, NyaTabs,
     NyaTooltip,
@@ -155,10 +156,10 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded(px(6.))
+                .rounded(radius::CONTROL)
                 .cursor_pointer()
                 .bg(if selected {
-                    rgba((palette.primary << 8) | if palette.is_dark() { 0x24 } else { 0x18 })
+                    rgb(palette.row_style().selected)
                 } else {
                     rgba(0x00000000)
                 })
@@ -175,7 +176,7 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                 })
                 .hover(move |this| {
                     this.bg(if selected {
-                        rgba((palette.primary << 8) | if palette.is_dark() { 0x2e } else { 0x22 })
+                        rgb(palette.row_style().selected_hover)
                     } else {
                         rgb(palette.hover)
                     })
@@ -231,19 +232,10 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
         )
         .when_some(validation_error.clone(), |this, error| {
             this.child(
-                div()
+                nyaterm_ui::presentation::forms::validation_message(palette, error)
                     .id("connection-editor-error")
                     .mx_6()
-                    .mb_3()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(rgb(palette.danger))
-                    .bg(rgba((palette.danger << 8) | 0x18))
-                    .px_3()
-                    .py_2()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.danger))
-                    .child(error),
+                    .mb_3(),
             )
         });
 

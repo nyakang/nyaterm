@@ -169,6 +169,10 @@ pub struct TransferQueueRow {
     pub indeterminate: bool,
 }
 pub struct TransferQueuePresentation {
+    pub panel_width: f32,
+    pub collapsed: bool,
+    pub summary: String,
+    pub failed: bool,
     pub palette: nyaterm_ui::ThemePalette,
     pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub modern: bool,

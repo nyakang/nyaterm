@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -141,39 +142,16 @@ pub fn network_empty_state(
     title: String,
     description: String,
 ) -> AnyElement {
-    div()
-        .min_h(px(132.))
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .px_4()
-        .py_5()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .text_center()
-        .child(
-            svg()
-                .size(px(24.))
-                .path(icon_path)
-                .text_color(rgb(palette.text_dimmed)),
-        )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .font_weight(FontWeight(600.))
-                .text_color(rgb(palette.text))
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_dimmed))
-                .child(description),
-        )
-        .into_any_element()
+    use nyaterm_ui::presentation::empty::{Size, state};
+    state(
+        palette,
+        Size::Page,
+        icon_path,
+        title.into(),
+        Some(description.into()),
+    )
+    .min_h(px(132.))
+    .into_any_element()
 }
 
 fn icon_network_action(
@@ -188,7 +166,7 @@ fn icon_network_action(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(rgb(palette.text_muted))
         .cursor_pointer()
         .hover(|this| {
@@ -219,7 +197,7 @@ fn network_create_button(
         .flex()
         .items_center()
         .gap_1()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.link))
         .when(enabled, |this| {

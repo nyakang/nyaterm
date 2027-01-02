@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::borrow::Cow;
 
 use gpui::{IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg};
@@ -92,7 +93,7 @@ fn quick_command_execution_badge(
         .flex()
         .items_center()
         .gap_1()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgba((palette.border << 8) | 0x66))
         .bg(rgba((palette.bg << 8) | 0x59))
@@ -121,7 +122,7 @@ fn quick_command_action_icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(rgb(palette.text_muted))
         .cursor_pointer()
         .hover(|this| {

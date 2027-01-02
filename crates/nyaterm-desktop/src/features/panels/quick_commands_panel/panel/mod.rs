@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
@@ -91,7 +92,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .cursor_pointer()
                 .hover(|this| this.bg(rgb(palette.hover)))
                 .child(
@@ -134,7 +135,7 @@ impl NyaTermApp {
                         .mx_auto()
                         .w_full()
                         .max_w(px(384.))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .p_4()
@@ -288,7 +289,7 @@ impl NyaTermApp {
                         div()
                             .w(px(144.))
                             .h(px(28.))
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .bg(rgb(palette.surface_elevated))
                             .flex()
                             .items_center()
@@ -551,7 +552,7 @@ fn quick_command_ai_popover_button(
                                 .id(SharedString::from("quick-command-ai-popover"))
                                 .occlude()
                                 .w(px(320.))
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(popover_bg)
@@ -590,7 +591,7 @@ fn quick_command_ai_popover_button(
                                             .id(SharedString::from("quick-command-ai-submit"))
                                             .h(px(24.))
                                             .px_2()
-                                            .rounded_md()
+                                            .rounded(radius::CONTROL)
                                             .flex()
                                             .items_center()
                                             .gap_1()

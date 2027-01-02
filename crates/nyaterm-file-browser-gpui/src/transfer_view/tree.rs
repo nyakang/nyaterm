@@ -8,12 +8,16 @@ use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_parent};
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
 use nyaterm_i18n::t;
 use nyaterm_ui::icons::transfer_entry_icon;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaHoverCard, ThemePalette};
 use std::ops::Range;
 
 pub struct TreeRowPresentation {
     pub row: TransferTreeRow,
     pub palette: ThemePalette,
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
+    pub position: nyaterm_ui::visual::SelectionPosition,
+    pub inactive: bool,
     pub is_selected: bool,
     pub is_focused: bool,
     pub is_terminal_cwd: bool,
@@ -29,7 +33,10 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
     let TreeRowPresentation {
         row,
         palette,
+        metrics,
+        position,
         is_selected,
+        inactive,
         is_focused,
         is_terminal_cwd,
         cut,
@@ -56,7 +63,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
             let key = row.key.clone();
             move || format!("transfer-tree-row:{key}")
         })
-        .h(px(24.))
+        .h(px(metrics.tree_row_height()))
         .w_full()
         .min_w_0()
         .flex()
@@ -64,45 +71,25 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
         .gap_1()
         .pl(px((row.depth.min(8) * 12) as f32))
         .pr_1()
-        .rounded_md()
-        .border_l_2()
-        .border_color(if is_terminal_cwd || is_focused {
-            rgb(palette.primary)
-        } else {
-            gpui::rgba(0)
-        })
-        .bg(if is_selected {
-            gpui::rgba((palette.primary << 8) | 0x30)
-        } else if is_focused || is_terminal_cwd {
-            gpui::rgba((palette.primary << 8) | 0x16)
-        } else {
-            gpui::rgba(0)
-        })
+        .relative()
+        .child(palette.row_style().background_in_group(
+            row_group.clone(),
+            nyaterm_ui::visual::RowVisualState {
+                selected: is_selected,
+                inactive,
+                keyboard: is_focused,
+                position,
+                ..Default::default()
+            },
+            metrics.row_inset(),
+        ))
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-        .text_color(if is_selected {
-            rgb(palette.primary)
+        .text_color(rgb(if is_selected {
+            palette.row_style().text
         } else {
-            rgb(palette.text)
-        })
+            palette.text
+        }))
         .cursor_default()
-        .hover(|this| {
-            this.bg(if is_selected {
-                gpui::rgba((palette.primary << 8) | 0x38)
-            } else {
-                rgb(palette.surface_elevated).blend(rgb(palette.text).alpha(0.045))
-            })
-            // Keep hover neutral; the primary accent denotes selection and focus.
-            .shadow(vec![
-                BoxShadow::new(px(0.), px(0.), rgb(palette.text).alpha(0.08).into())
-                    .spread_radius(px(1.)),
-                BoxShadow::new(
-                    px(0.),
-                    px(2.),
-                    gpui::rgba(palette.shadow).opacity(0.8).into(),
-                )
-                .blur_radius(px(8.)),
-            ])
-        })
         .when_some(drag, |this, decorate| decorate(this))
         .on_mouse_down(
             MouseButton::Middle,
@@ -138,7 +125,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
         .child(
             div()
                 .w(px(24.))
-                .h(px(24.))
+                .h(px(metrics.tree_row_height()))
                 .flex_none()
                 .when(row.expandable, |this| {
                     this.child(
@@ -175,7 +162,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .group_hover(row_group, |this| {
                     this.bg(rgb(palette.text).alpha(0.08)).shadow(vec![
                         BoxShadow::new(
@@ -197,7 +184,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
         .when(is_renaming, |this| {
             this.child(
                 div()
-                    .h(px(24.))
+                    .h(px(metrics.tree_row_height()))
                     .min_w(px(80.))
                     .flex_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -329,7 +316,7 @@ impl UniformListDecoration for TreePositionHint {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(self.palette.border))
                     .bg(rgb(self.palette.surface))
@@ -390,7 +377,7 @@ fn transfer_tree_hover_card(
                     div().flex().child(
                         div()
                             .px_1()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .bg(rgb(palette.hover))
                             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))

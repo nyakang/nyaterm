@@ -1,3 +1,4 @@
+use crate::visual::radius;
 use gpui::{
     App, ClickEvent, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px, rgb, svg,
 };
@@ -81,7 +82,7 @@ impl RenderOnce for NyaTabCloseButton {
             .size(px(20.))
             .p_0()
             .border_0()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .flex_none()
             .group(close_group.clone())
             .accessibility_label(self.tooltip.clone())

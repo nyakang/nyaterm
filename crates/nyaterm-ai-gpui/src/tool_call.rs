@@ -7,6 +7,7 @@ use gpui::{
 };
 use nyaterm_core::ai::RiskLevel;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use crate::presentation::AiAgentStepView;
 use crate::presentation::AiCommandPhase;
@@ -74,7 +75,7 @@ impl AiToolCallView {
         element
             .min_w_0()
             .w_full()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(self.border_color(palette)))
             .bg(rgb(palette.surface))
@@ -138,7 +139,7 @@ pub fn tool_call_header(view: ToolCallHeader) -> AnyElement {
                 .debug_selector(move || risk_selector.clone())
                 .flex_none()
                 .px_1()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .line_height(gpui::rems(1.))
                 .text_color(rgb(color))
@@ -217,7 +218,7 @@ pub fn command_surface(palette: ThemePalette, expanded: bool) -> Div {
     div()
         .min_w_0()
         .w_full()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .px_2()
         .py_1()
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)

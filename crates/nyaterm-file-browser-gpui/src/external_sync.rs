@@ -7,6 +7,7 @@ use gpui::{
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -45,7 +46,7 @@ fn external_sync_button(
         .px_3()
         .flex()
         .items_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(border)
         .bg(background)
@@ -94,7 +95,7 @@ pub fn prompt(
                 .bottom_0()
                 .left_0()
                 .right_0()
-                .bg(rgba(0x00000080))
+                .bg(nyaterm_ui::dialog::Backdrop::Editor.color(palette))
                 .p_3()
         })
         .when(standalone, |this| this.size_full().bg(rgb(palette.bg)))
@@ -115,7 +116,7 @@ pub fn prompt(
                 .when(standalone, |this| this.size_full())
                 .when(!standalone, |this| {
                     this.max_w(px(440.))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .shadow_lg()
@@ -143,7 +144,7 @@ pub fn prompt(
                         )
                         .child(
                             div()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.input))

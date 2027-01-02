@@ -421,6 +421,7 @@ impl NyaTermApp {
                 self.shell.set_status("session closed".to_string());
             } else {
                 self.session.clear_active_session();
+                self.defer_connection_panel_snapshot_flush(cx);
                 self.sync_ai_active_scope(cx);
                 self.terminal.view.output = String::from(INITIAL_TERMINAL_BANNER);
                 self.terminal.view.output_decoder.reset_decoder();
@@ -458,6 +459,7 @@ impl NyaTermApp {
         });
         if dead_active.is_some() {
             self.session.clear_active_session();
+            self.defer_connection_panel_snapshot_flush(cx);
             self.sync_ai_active_scope(cx);
         }
         if let Some(error) = close_error {
@@ -590,6 +592,7 @@ impl NyaTermApp {
                 self.activate_session_id(&next_session_id, cx);
             } else {
                 self.session.clear_active_session();
+                self.defer_connection_panel_snapshot_flush(cx);
                 self.sync_ai_active_scope(cx);
             }
         }

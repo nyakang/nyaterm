@@ -3,6 +3,7 @@ use crate::features::pages::settings::settings_preference_rows;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::themes::appearance::{AppIconColor, SystemAppearance, ThemeMode};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaSelectOption, ThemePalette};
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -207,7 +208,7 @@ impl SettingsPanel {
             .flex_col()
             .gap_3()
             .p_3()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(if active {
                 palette.accent
@@ -246,7 +247,7 @@ fn theme_swatch_preview(palette: ThemePalette) -> impl IntoElement {
         .h(px(70.))
         .w_full()
         .flex()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .overflow_hidden()
         .border_1()
         .border_color(rgb(palette.border))
@@ -265,7 +266,7 @@ fn theme_swatch_preview(palette: ThemePalette) -> impl IntoElement {
                         .h(px(3.))
                         .w_full()
                         .bg(rgb(palette.border))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                 })),
         )
         .child(
@@ -280,21 +281,21 @@ fn theme_swatch_preview(palette: ThemePalette) -> impl IntoElement {
                     div()
                         .w(px(56.))
                         .h(px(4.))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .bg(rgb(palette.text)),
                 )
                 .child(
                     div()
                         .w(px(80.))
                         .h(px(3.))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .bg(rgb(palette.accent)),
                 )
                 .child(
                     div()
                         .w_full()
                         .h(px(3.))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .bg(rgb(palette.border)),
                 ),
         )

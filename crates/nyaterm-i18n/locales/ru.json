@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "Не удалось загрузить каталог: %{error}"
   },
   "fileTransfer": {
+    "expandQueue": "Развернуть очередь",
+    "collapseQueue": "Свернуть очередь",
     "removeRecord": "Удалить запись",
     "direction": "Направление",
     "directionUpload": "Загрузка",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "Показаны зарегистрированные системой сеансы входа. Некоторые подключения SSH могут отсутствовать."
   },
   "savedConnections": {
+    "currentSession": "Текущий сеанс",
     "tags": "Метки",
     "address": "Адрес",
     "openFileManager": "Открыть файловый менеджер",

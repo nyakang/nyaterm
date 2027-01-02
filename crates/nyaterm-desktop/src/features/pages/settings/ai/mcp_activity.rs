@@ -3,6 +3,7 @@ use crate::features::mcp::activity::model::{ActivityOutcome, ActivityTarget, PAG
 use crate::features::pages::settings::panel::SettingsPanel;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSelectOption};
 
 fn target_label(target: &ActivityTarget) -> String {
@@ -210,7 +211,7 @@ impl SettingsPanel {
                     .p_2()
                     .border_1()
                     .border_color(rgb(palette.border))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .child(
                         div()
                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)

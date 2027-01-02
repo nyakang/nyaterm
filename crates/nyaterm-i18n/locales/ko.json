@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "디렉터리를 불러오지 못했습니다: %{error}"
   },
   "fileTransfer": {
+    "expandQueue": "전송 목록 펼치기",
+    "collapseQueue": "전송 목록 접기",
     "removeRecord": "기록 제거",
     "direction": "방향",
     "directionUpload": "업로드",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "시스템에 기록된 로그인 세션이며 모든 SSH 연결을 뜻하지 않습니다."
   },
   "savedConnections": {
+    "currentSession": "현재 세션",
     "tags": "태그",
     "address": "주소",
     "openFileManager": "파일 관리자 열기",

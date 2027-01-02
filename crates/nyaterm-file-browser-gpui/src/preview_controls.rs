@@ -2,6 +2,7 @@
 use gpui::{App, IntoElement, SharedString, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_core::file_encoding::{FileEncoding, FileReadEncoding, FileTextFormat};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 use nyaterm_ui::{NyaScrollable as _, NyaTooltip, ThemePalette};
 use std::rc::Rc;
@@ -81,7 +82,7 @@ impl PreviewControls {
                     .gap_1()
                     .px_2()
                     .py_1()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .cursor_pointer()
                     .bg(if is_active {
                         rgb(palette.surface_elevated)
@@ -102,7 +103,7 @@ impl PreviewControls {
                         div()
                             .id(SharedString::from(format!("preview-tab-close-{id}")))
                             .px_1()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .cursor_pointer()
                             .text_color(rgb(palette.text_dimmed))
                             .hover(|this| this.text_color(rgb(palette.text)))
@@ -145,7 +146,7 @@ impl PreviewControls {
             .flex_none()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .cursor_pointer()
             .bg(rgb(palette.surface))
             .text_color(rgb(palette.text_muted))
@@ -338,7 +339,7 @@ impl PreviewControls {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .cursor_pointer()
             .bg(rgb(palette.surface))
             .text_color(rgb(palette.text))

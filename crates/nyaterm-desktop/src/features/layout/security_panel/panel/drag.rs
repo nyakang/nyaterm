@@ -1,4 +1,5 @@
 use gpui::{AppContext as _, Context, IntoElement, Point, Render, Window, div, prelude::*, rgb};
+use nyaterm_ui::visual::radius;
 
 use crate::features::NyaTermApp;
 use crate::models::{SecurityAuthTab, SecurityDropTarget};
@@ -17,17 +18,21 @@ struct SecurityDragPreview {
 }
 
 impl Render for SecurityDragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = nyaterm_ui::visual::FloatingColors::current(cx);
         div()
             .absolute()
             .left(self.position.x)
             .top(self.position.y)
             .px_2()
             .py_1()
-            .rounded_md()
-            .bg(rgb(0x202938))
+            .rounded(radius::CONTROL)
+            .border_1()
+            .border_color(rgb(colors.border))
+            .bg(rgb(colors.surface.background))
+            .shadow_md()
             .text_xs()
-            .text_color(rgb(0xf1f5f9))
+            .text_color(rgb(colors.surface.text))
             .child(self.label.clone())
     }
 }

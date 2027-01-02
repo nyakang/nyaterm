@@ -1,5 +1,6 @@
 use crate::models::ConnectionEditorFocusTarget;
 use nyaterm_core::models::sessions::post_login_editor::Field as LoginField;
+use nyaterm_ui::visual::radius;
 use std::collections::HashMap;
 
 use gpui::{
@@ -265,7 +266,7 @@ pub(super) fn forwarding_endpoint_editor_field(
                 .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
                 .flex()
                 .items_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(ordinary_input_shell_border_color(palette, focused))
                 .when(focused, |this| {
@@ -325,7 +326,7 @@ pub(in crate::features) fn editor_field_box(
         .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
         .flex()
         .items_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(ordinary_input_shell_border_color(palette, focused))
         .when(focused, |this| {

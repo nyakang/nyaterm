@@ -4,6 +4,7 @@ use gpui::{
 };
 use nyaterm_i18n::t;
 use nyaterm_ui::text::{NyaTextFormat, NyaTextState, NyaTextStyle};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDialogHandle, NyaDialogWindowExt as _, NyaSelectableText,
 };
@@ -264,7 +265,7 @@ impl NyaTermApp {
                     .w_full()
                     .min_w_0()
                     .p_3()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgb(palette.bg))
                     .font_family(gpui_code_font_family())
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)

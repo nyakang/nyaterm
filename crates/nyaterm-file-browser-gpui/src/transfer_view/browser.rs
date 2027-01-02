@@ -1,7 +1,7 @@
 use crate::formatting::format_browser_file_size;
 use gpui::{
     AnyElement, App, IntoElement, MouseButton, MouseDownEvent, Pixels, ScrollHandle, SharedString,
-    UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba, svg,
+    UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba,
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
@@ -93,38 +93,13 @@ pub fn unavailable(
         .justify_center()
         .overflow_hidden()
         .bg(transparent_surface)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .px_4()
-                .gap_1()
-                .text_center()
-                .child(
-                    svg()
-                        .size(px(28.))
-                        .flex_none()
-                        .path("icons/fe/folder-off.svg")
-                        .text_color(rgb(palette.text_dimmed)),
-                )
-                .child(
-                    div()
-                        .mt_1()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(title),
-                )
-                .when_some(description, |this, description| {
-                    this.child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .text_color(rgb(palette.text_dimmed))
-                            .child(description),
-                    )
-                }),
-        )
+        .child(nyaterm_ui::presentation::empty::state(
+            palette,
+            nyaterm_ui::presentation::empty::Size::Panel,
+            "icons/fe/folder-off.svg",
+            title.into(),
+            description.map(Into::into),
+        ))
 }
 
 pub fn loading(palette: ThemePalette) -> AnyElement {
@@ -145,48 +120,39 @@ pub fn loading(palette: ThemePalette) -> AnyElement {
         .into_any_element()
 }
 pub fn empty(palette: ThemePalette, error: Option<&str>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .px_4()
-                .py_8()
-                .gap_1()
-                .child(if let Some(error) = error {
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.danger))
-                        .child(truncate_preview(error, 120))
-                } else {
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("fileExplorer.emptyDirectory"))
-                }),
-        )
-        .into_any_element()
+    use nyaterm_ui::presentation::empty::{Size, state};
+    if let Some(error) = error {
+        return div()
+            .px_4()
+            .py_4()
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+            .text_color(rgb(
+                palette.status_on(nyaterm_ui::visual::StatusTone::Danger, palette.surface)
+            ))
+            .child(truncate_preview(error, 120))
+            .into_any_element();
+    }
+    state(
+        palette,
+        Size::Panel,
+        "icons/fe/folder-off.svg",
+        t!("fileExplorer.emptyDirectory").into(),
+        None,
+    )
+    .into_any_element()
 }
-pub fn no_results(palette: ThemePalette) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .px_4()
-                .py_8()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_dimmed))
-                .child(t!("fileExplorer.noSearchResults")),
-        )
-        .into_any_element()
+
+pub fn no_results(palette: ThemePalette, clear: nyaterm_ui::NyaButton) -> AnyElement {
+    use nyaterm_ui::presentation::empty::{Size, state};
+    state(
+        palette,
+        Size::Panel,
+        "icons/fe/search.svg",
+        t!("fileExplorer.noSearchResults").into(),
+        None,
+    )
+    .child(clear)
+    .into_any_element()
 }
 pub struct BrowserTable<'a> {
     pub table_width: Pixels,
@@ -194,6 +160,7 @@ pub struct BrowserTable<'a> {
     pub horizontal: &'a ScrollHandle,
     pub vertical: &'a UniformListScrollHandle,
     pub show_list_scrollbar: bool,
+    pub message: Option<(f32, AnyElement)>,
     pub rows: AnyElement,
     pub header: AnyElement,
 }
@@ -209,6 +176,7 @@ pub fn table(
         horizontal,
         vertical,
         show_list_scrollbar,
+        message,
         rows,
         header,
     } = view;
@@ -248,6 +216,20 @@ pub fn table(
                         ),
                 ),
         )
+        // The data columns can be much wider than a docked panel. Anchor
+        // feedback to the viewport so its action stays reachable at any scroll.
+        .when_some(message, |e, (offset, message)| {
+            e.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(header_height + offset))
+                    .bottom_0()
+                    .overflow_hidden()
+                    .child(message),
+            )
+        })
         .when(show_list_scrollbar, |this| {
             this.child(
                 // Spans the row viewport rather than just the track strip:
@@ -347,49 +329,18 @@ pub fn footer(
         .child(actions)
 }
 pub fn external_drop(palette: ThemePalette, local_backend: bool) -> gpui::Div {
-    div()
-        .absolute()
-        .inset_2()
-        .rounded_lg()
-        .border_2()
-        .border_color(rgb(palette.link))
-        .bg(rgba(0x3b82f624))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .max_w(px(340.))
-                .rounded_lg()
-                .border_1()
-                .border_color(rgb(palette.link))
-                .bg(rgb(palette.surface))
-                .px_6()
-                .py_4()
-                .shadow_lg()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(gpui::FontWeight(700.))
-                        .text_color(rgb(palette.text))
-                        .child(t!("fileExplorer.externalDropOverlayTitle")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!(if local_backend {
-                            "fileExplorer.externalDropLocalCopyHint"
-                        } else {
-                            "fileExplorer.externalDropOverlayHint"
-                        })),
-                ),
-        )
+    nyaterm_ui::presentation::file_drop_overlay(
+        palette,
+        t!("fileExplorer.externalDropOverlayTitle").into(),
+        t!(if local_backend {
+            "fileExplorer.externalDropLocalCopyHint"
+        } else {
+            "fileExplorer.externalDropOverlayHint"
+        })
+        .into(),
+    )
 }
+
 pub fn favorites_menu_width(label_width: f32, viewport_width: f32) -> f32 {
     let available_width = (viewport_width - 16.).max(1.);
     // Preserve the normal minimum whenever it fits; containment takes priority

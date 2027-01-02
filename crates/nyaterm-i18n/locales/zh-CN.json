@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "目录加载失败：%{error}"
   },
   "fileTransfer": {
+    "expandQueue": "展开传输队列",
+    "collapseQueue": "收起传输队列",
     "removeRecord": "移除记录",
     "direction": "方向",
     "directionUpload": "上传",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "系统记录的登录会话，不代表所有 SSH 连接。"
   },
   "savedConnections": {
+    "currentSession": "当前会话",
     "tags": "标签",
     "address": "地址",
     "openFileManager": "打开文件管理器",

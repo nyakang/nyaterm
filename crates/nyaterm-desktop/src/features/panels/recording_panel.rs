@@ -3,6 +3,7 @@ mod row;
 use crate::features::formatting::session_kind_label;
 use crate::features::perf::record_gpui_perf_sample;
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
+use nyaterm_ui::visual::radius;
 use row::recording_session_row;
 
 use gpui::{
@@ -1162,7 +1163,7 @@ fn recording_action_svg_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(color)
         .when(enabled, |this| {
             this.cursor_pointer().hover(|this| {

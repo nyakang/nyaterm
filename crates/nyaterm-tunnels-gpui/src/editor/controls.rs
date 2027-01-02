@@ -1,5 +1,5 @@
 use crate::models::{NetworkProxyEditorField, NetworkTunnelEditorField};
-use gpui::{AnyElement, Entity, SharedString, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Entity, SharedString, div, prelude::*, px};
 use nyaterm_ui::{
     NyaInputShell, NyaInputState, NyaNumberInputState, NyaSelect, NyaSelectState, ThemePalette,
     presentation::number_input_box_from_state_with_metrics, sizing::UiMetrics,
@@ -33,19 +33,7 @@ pub(crate) struct Controls(pub ThemePalette, pub UiMetrics);
 
 impl Controls {
     fn labeled(&self, label: impl Into<SharedString>, control: impl IntoElement) -> AnyElement {
-        div()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(self.0.text_muted))
-                    .child(label.into()),
-            )
-            .child(control)
-            .into_any_element()
+        nyaterm_ui::presentation::forms::field(self.0, label.into(), control).into_any_element()
     }
 
     pub(crate) fn input(

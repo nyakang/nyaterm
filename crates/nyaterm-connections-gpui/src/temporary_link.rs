@@ -2,6 +2,7 @@
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px, rgb};
 use nyaterm_core::temporary_connection::{TemporaryLinkError, TemporaryLinkProtocol as Protocol};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaSelectOption, ThemePalette};
 
 pub fn protocols() -> Vec<NyaSelectOption> {
@@ -39,7 +40,7 @@ pub fn render(palette: ThemePalette, height: f32, controls: Controls) -> AnyElem
         div()
             .h(px(height))
             .w_full()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(rgb(palette.border))
             .px_2()

@@ -14,6 +14,7 @@ use nyaterm_ui::NyaScrollable;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::empty_panel;
 use nyaterm_ui::presentation::compact_id;
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 pub(crate) struct DockerContainersPanelState {
@@ -255,7 +256,7 @@ fn docker_container_action_menu(
         .id(SharedString::from(format!("docker-menu-{short}")))
         .debug_selector(|| "docker-container-action-menu".into())
         .w(px(148.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(menu_bg)

@@ -9,6 +9,7 @@ use nyaterm_core::terminal_macro::trigger::{
     editor::{RuleEdit, TriggerEditor},
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollable as _, NyaSwitch, ThemePalette,
 };
@@ -266,7 +267,7 @@ pub fn editor(
                                 .flex_col()
                                 .gap_2()
                                 .p_3()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface_elevated))
@@ -291,7 +292,7 @@ pub fn editor(
                                 .flex_col()
                                 .gap_2()
                                 .p_3()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface_elevated))
@@ -305,7 +306,7 @@ pub fn editor(
                                 .flex_col()
                                 .gap_2()
                                 .p_3()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface_elevated))
@@ -319,7 +320,7 @@ pub fn editor(
                                 .flex_col()
                                 .gap_2()
                                 .p_3()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface_elevated))
@@ -445,7 +446,7 @@ pub fn scope_picker(
                         .px_2()
                         .flex()
                         .items_center()
-                        .rounded_sm();
+                        .rounded(radius::SMALL);
                     match &rows[index] {
                         Row::Choice(i, checked) => {
                             let choice = &choices[*i];
@@ -511,7 +512,7 @@ pub fn scope_picker(
                     .h(px(150.))
                     .border_1()
                     .border_color(rgb(palette.border))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgb(palette.surface))
                     .p_1()
                     .child(list),

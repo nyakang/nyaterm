@@ -1,5 +1,6 @@
 //! Shared command preview for hover cards and detail popovers.
 
+use nyaterm_ui::visual::radius;
 use std::borrow::Cow;
 
 use gpui::{
@@ -89,7 +90,7 @@ pub fn quick_command_detail_card(
                                     .rounded_full()
                                     .border_1()
                                     .border_color(rgba((palette.primary << 8) | 0x33))
-                                    .bg(rgba((palette.primary << 8) | 0x1a))
+                                    .bg(rgb(palette.row_style().inactive))
                                     .px_2()
                                     .py(px(1.))
                                     .flex()
@@ -139,7 +140,7 @@ pub fn quick_command_detail_card(
                             div()
                                 .id(SharedString::from("quick-command-card-command"))
                                 .max_h(px(120.))
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgba((palette.border << 8) | 0x66))
                                 .bg(rgba((palette.bg << 8) | 0x80))
@@ -176,7 +177,7 @@ pub fn quick_command_hover_card(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .cursor_pointer()
         .hover(move |this| this.bg(rgb(palette.hover)))
         .child(
@@ -205,7 +206,7 @@ pub fn quick_command_hover_card(
         .on_mouse_up(gpui::MouseButton::Middle, |_, _, cx| cx.stop_propagation())
         .on_scroll(|_, _, cx| cx.stop_propagation())
         .overflow_hidden()
-        .rounded_lg()
+        .rounded(radius::CARD)
         .border_1()
         .border_color(rgba((palette.border << 8) | 0x99))
         .bg(surface)

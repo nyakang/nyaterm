@@ -3,6 +3,7 @@ use nyaterm_i18n::t;
 use nyaterm_preview::delimited::PreviewDelimited;
 use nyaterm_ui::markdown::{NyaMarkdown, NyaMarkdownImagePolicy};
 use nyaterm_ui::text::{NyaTextState, NyaTextStyle};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaScrollable, ThemePalette};
 pub const PDF_MIN_ZOOM: f32 = 0.5;
 pub const PDF_MAX_ZOOM: f32 = 3.0;
@@ -22,7 +23,7 @@ pub fn session_badge_element(palette: ThemePalette, session: &str) -> gpui::AnyE
         .flex_none()
         .px_1p5()
         .py_0p5()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .bg(rgb(palette.surface_elevated))
         .text_color(rgb(palette.text))
         .max_w(px(180.))

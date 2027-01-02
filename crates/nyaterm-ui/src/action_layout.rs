@@ -1,5 +1,6 @@
 //! Stateless layout editor. The host owns preferences, validation and persistence.
 use crate::icons::mono_icon;
+use crate::visual::radius;
 use crate::{NyaButton, NyaButtonVariant, NyaIconButton, NyaSwitch, ThemePalette};
 use gpui::{
     App, Context, IntoElement, Point, Render, SharedString, Window, div, prelude::*, px, rgb, rgba,
@@ -56,7 +57,7 @@ impl Render for LayoutDragPreview {
             .top(self.position.y)
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .bg(rgb(self.drag.palette.surface_elevated))
             .text_color(rgb(self.drag.palette.text))
             .child(self.drag.label.clone())
@@ -111,7 +112,7 @@ pub fn layout_editor(
         .child(
             div()
                 .bg(rgb(palette.input))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgba(palette.card_border_rgba()))
                 .overflow_hidden()
@@ -389,7 +390,7 @@ fn layout_list(config: LayoutListConfig, rows: Vec<LayoutRow>) -> gpui::Div {
     };
     div()
         .bg(rgb(palette.input))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgba(palette.card_border_rgba()))
         .overflow_hidden()

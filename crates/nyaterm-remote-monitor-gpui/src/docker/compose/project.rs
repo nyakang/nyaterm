@@ -12,6 +12,7 @@ use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_i18n::t;
 use nyaterm_remote_ops::docker::{DockerComposeProject, DockerComposeService};
 use nyaterm_ui::empty_panel;
+use nyaterm_ui::visual::radius;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) struct DockerComposePanelState<'a> {
@@ -180,7 +181,7 @@ fn docker_compose_project_row(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .text_color(rgb(palette.text_muted))
                         .hover(|this| this.bg(rgb(palette.surface_elevated)))
                         .child(

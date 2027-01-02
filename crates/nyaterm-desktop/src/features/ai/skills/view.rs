@@ -3,6 +3,7 @@ use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px, rgb};
 use nyaterm_core::ai::{AiAgentKind, skills::Skill};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDialogWindowExt as _};
 
 impl NyaTermApp {
@@ -341,7 +342,7 @@ impl NyaTermApp {
                     .p_2()
                     .border_1()
                     .border_color(rgb(palette.border))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .child(
                         div()
                             .flex()

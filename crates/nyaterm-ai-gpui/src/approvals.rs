@@ -2,6 +2,7 @@ use gpui::{AnyElement, App, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::capabilities::AgentApprovalDecision;
 use nyaterm_i18n::t;
 use nyaterm_mcp_protocol::tool;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, ThemePalette, presentation::gpui_code_font_family};
 use std::rc::Rc;
 pub struct ApprovalView {
@@ -52,7 +53,7 @@ pub fn acp_approval_card(
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.warning))
         .bg(rgb(palette.surface))
@@ -101,7 +102,7 @@ pub fn native_approval_card(
         .flex()
         .flex_col()
         .gap_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(accent))
         .bg(rgb(palette.surface))

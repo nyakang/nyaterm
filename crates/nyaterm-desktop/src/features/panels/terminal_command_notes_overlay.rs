@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 use gpui::{
@@ -133,7 +134,7 @@ impl NyaTermApp {
                             .pl(px(10.))
                             .pr_2()
                             .py(px(5.))
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .bg(if is_selected {
                                 rgb(palette.hover)
                             } else {
@@ -280,7 +281,7 @@ impl NyaTermApp {
                                                 .flex_none()
                                                 .px(px(4.))
                                                 .py(px(1.))
-                                                .rounded_sm()
+                                                .rounded(radius::SMALL)
                                                 .bg(rgb(palette.surface_elevated))
                                                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                 .text_color(rgb(color))
@@ -309,7 +310,7 @@ impl NyaTermApp {
             .w(px(COMMAND_NOTES_PANEL_WIDTH))
             .max_w_full()
             .max_h_full()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))
@@ -375,7 +376,7 @@ impl NyaTermApp {
                             .flex_none()
                             .px(px(5.))
                             .py(px(1.))
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .bg(rgb(palette.surface_elevated))
                             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))

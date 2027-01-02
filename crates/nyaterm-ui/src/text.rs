@@ -1,5 +1,6 @@
 //! Stable text and window-selection adapters. Renderer types stay inside this boundary.
 
+use crate::visual::radius;
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
@@ -478,7 +479,7 @@ impl NyaTextStyle {
                     .px(px(12.))
                     .pt(rems(2.375))
                     .pb(px(10.))
-                    .rounded(px(6.))
+                    .rounded(radius::CONTROL)
                     .border_0()
                     .font_family(crate::presentation::gpui_code_font_family())
                     .text_size(UI_COMPACT_REMS)

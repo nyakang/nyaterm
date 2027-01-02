@@ -9,6 +9,7 @@ use nyaterm_core::terminal_macro::{
     editor::{StepAction, StepEdit},
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButtonVariant, NyaCheckbox, NyaDropdownMenu, NyaMenuItem, NyaScrollable as _, ThemePalette,
 };
@@ -313,7 +314,7 @@ pub fn editor(palette: ThemePalette, view: EditorView, handler: Handler) -> AnyE
                     .items_start()
                     .gap_2()
                     .p_3()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgb(palette.surface))
                     .child(
                         NyaCheckbox::new("macro-step-template")

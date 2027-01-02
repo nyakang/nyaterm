@@ -3,6 +3,7 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaIconButton, NyaInput, NyaTooltip, input_chrome::ordinary_input_shell_border_color,
 };
@@ -348,7 +349,7 @@ impl NyaTermApp {
             .right(px(6.))
             .w(px(bar_width))
             .max_w_full()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))
@@ -375,7 +376,7 @@ impl NyaTermApp {
                     .h(px(input_height))
                     .min_w_0()
                     .flex_1()
-                    .rounded(px(5.))
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(if search_error {
                         rgb(palette.danger)

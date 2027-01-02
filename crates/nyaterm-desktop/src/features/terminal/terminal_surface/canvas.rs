@@ -2,6 +2,7 @@ use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::gutter::{
     TerminalTimestampFormatter, terminal_gutter_labels, terminal_gutter_row_count,
 };
+use nyaterm_ui::visual::radius;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -584,6 +585,7 @@ impl NyaTermApp {
             );
             let ts_w = gutter_metrics.timestamp_width;
             let ln_w = gutter_metrics.line_number_width;
+            let gutter_row_count = terminal_gutter_row_count(snapshot.as_ref()).min(line_count);
             let mut gutter = div()
                 .relative()
                 .w(px(gutter_metrics.total_width()))
@@ -597,12 +599,11 @@ impl NyaTermApp {
                             .right(px(10.0))
                             .top_0()
                             .w(px(1.0))
-                            .h_full()
-                            .bg(rgb(palette.border)),
+                            .h(px(gutter_row_count as f32 * cell_h))
+                            .bg(rgba(palette.divider_border_rgba())),
                     )
                 });
-            let gutter_row_count = terminal_gutter_row_count(snapshot.as_ref());
-            for line_index in 0..line_count.min(gutter_row_count) {
+            for line_index in 0..gutter_row_count {
                 let snapshot_row = snapshot.row(line_index);
                 let labels = terminal_gutter_labels(
                     snapshot_row,
@@ -1260,46 +1261,9 @@ impl NyaTermApp {
                                     div().absolute().inset_0().border_2().border_color(rgb(palette.primary)),
                                 ))
                                 .when(file_drop_hover && !session_id.is_empty(), |this| {
-                                    this.child(
-                                        div()
-                                            .absolute()
-                                            .inset_2()
-                                            .rounded_lg()
-                                            .border_2()
-                                            .border_color(rgb(palette.link))
-                                            .bg(rgba(0x3b82f624))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                div()
-                                                    .max_w(px(320.))
-                                                    .rounded_lg()
-                                                    .border_1()
-                                                    .border_color(rgb(palette.link))
-                                                    .bg(rgb(palette.surface))
-                                                    .px_6()
-                                                    .py_4()
-                                                    .shadow_lg()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .font_weight(FontWeight(700.))
-                                                            .text_color(rgb(palette.text))
-                                                            .child(drop_title),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_xs()
-                                                            .text_color(rgb(palette.text_muted))
-                                                            .child(drop_hint),
-                                                    ),
-                                            ),
-                                    )
+                                    this.child(nyaterm_ui::presentation::file_drop_overlay(
+                                        palette, drop_title.into(), drop_hint.into(),
+                                    ))
                                 })
                                 .when(local_mode_active, |this| {
                                     this.child(
@@ -1313,7 +1277,7 @@ impl NyaTermApp {
                                             .cursor_pointer()
                                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                             .on_click(cx.listener(|this, _, _, cx| this.exit_terminal_local_mode(cx)))
-                                            .rounded_md()
+                                            .rounded(radius::CONTROL)
                                             .bg(rgba((palette.link << 8) | 0xd9))
                                             .px_2()
                                             .py(px(2.))
@@ -1341,7 +1305,7 @@ impl NyaTermApp {
                                         .flex()
                                         .items_center()
                                         .gap_1()
-                                        .rounded_md()
+                                        .rounded(radius::CONTROL)
                                         .px_1()
                                         .py(px(2.))
                                         .border_1()
@@ -1361,7 +1325,7 @@ impl NyaTermApp {
                                                 .id(SharedString::from(format!(
                                                     "terminal-sync-pause-{output_session_id}"
                                                 )))
-                                                .rounded_sm()
+                                                .rounded(radius::SMALL)
                                                 .px_1()
                                                 .py(px(2.))
                                                 .cursor_pointer()
@@ -1388,7 +1352,7 @@ impl NyaTermApp {
                                                 .id(SharedString::from(format!(
                                                     "terminal-sync-leave-{output_session_id}"
                                                 )))
-                                                .rounded_sm()
+                                                .rounded(radius::SMALL)
                                                 .px_1()
                                                 .py(px(2.))
                                                 .cursor_pointer()
@@ -1411,7 +1375,7 @@ impl NyaTermApp {
                                                 .id(SharedString::from(format!(
                                                     "terminal-sync-close-{output_session_id}"
                                                 )))
-                                                .rounded_sm()
+                                                .rounded(radius::SMALL)
                                                 .px_1()
                                                 .py(px(2.))
                                                 .cursor_pointer()
@@ -1448,7 +1412,7 @@ impl NyaTermApp {
                                             .child(
                                                 div()
                                                     .max_w(px(360.))
-                                                    .rounded_md()
+                                                    .rounded(radius::CONTROL)
                                                     .border_1()
                                                     .border_color(rgb(palette.border))
                                                     .bg(rgb(palette.surface))
@@ -1507,7 +1471,7 @@ impl NyaTermApp {
                                 .right(px(22.))
                                 .h(px(22.))
                                 .px_2()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgba((palette.border << 8) | 0xc8))
                                 .bg(rgba((palette.surface << 8) | 0xe6))

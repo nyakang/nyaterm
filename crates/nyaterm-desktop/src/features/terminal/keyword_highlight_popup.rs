@@ -3,6 +3,7 @@
 mod list;
 
 use nyaterm_terminal_gpui::keywords::draft::{MatchInput, SessionValidation, changed_match_inputs};
+use nyaterm_ui::visual::radius;
 
 use self::list::{DropPosition, KeywordListDelegate};
 use crate::features::NyaTermApp;
@@ -1234,7 +1235,7 @@ impl KeywordHighlightWindow {
                 .px_2()
                 .flex()
                 .items_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.input))
@@ -1331,7 +1332,7 @@ impl KeywordHighlightWindow {
             .flex_col()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(bg))
@@ -1442,7 +1443,7 @@ impl KeywordHighlightWindow {
                     .flex_col()
                     .gap_2()
                     .p_3()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface))
@@ -1733,7 +1734,7 @@ impl KeywordHighlightWindow {
             .search_placeholder(t!("terminalCtx.ruleSearch"))
             .h_full()
             .min_h_0()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))
@@ -1839,7 +1840,7 @@ fn pattern_engine_badge(
     let hint: SharedString = hint.into();
     div()
         .id(id)
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .px_1()
@@ -1876,7 +1877,7 @@ fn unsaved_changes_notice(
         .flex()
         .items_center()
         .gap_1()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgba((palette.warning << 8) | 0x66))
         .bg(rgba((palette.warning << 8) | 0x1f))
@@ -1922,7 +1923,7 @@ fn popup_icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .text_color(rgb(idle))
         .child(NyaIcon::new(icon).size(px(14.)).text_color(rgb(idle)))
         .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
@@ -1946,7 +1947,7 @@ fn rule_hints_help(palette: ThemePalette) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .text_color(rgb(idle))
         .cursor_pointer()
         .hover(move |this| this.bg(hover_bg))

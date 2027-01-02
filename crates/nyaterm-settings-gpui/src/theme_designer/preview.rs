@@ -1,6 +1,7 @@
 use gpui::{AnyElement, BoxShadow, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 
 pub fn theme_preview(p: ThemePalette, name: &str, code_font_family: SharedString) -> AnyElement {
     let ui = ui_preview(p, name);
@@ -18,7 +19,7 @@ pub fn theme_preview(p: ThemePalette, name: &str, code_font_family: SharedString
                 .flex_1()
                 .min_w(px(220.))
                 .p_1()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(p.border))
                 .bg(rgb(p.ui_terminal_bg))
@@ -34,7 +35,7 @@ fn ui_preview(p: ThemePalette, name: &str) -> gpui::Div {
         .flex_col()
         .flex_1()
         .min_w(px(220.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .overflow_hidden()
         .border_1()
         .border_color(rgb(p.border))
@@ -60,7 +61,7 @@ fn ui_preview(p: ThemePalette, name: &str) -> gpui::Div {
                     div()
                         .flex_none()
                         .px_2()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .bg(rgb(p.primary))
                         .text_color(rgb(p.on_primary))
                         .child(t!("themeDesigner.previewButton")),
@@ -82,11 +83,17 @@ fn ui_preview(p: ThemePalette, name: &str) -> gpui::Div {
                         .bg(rgb(p.surface))
                         .border_r_1()
                         .border_color(rgb(p.border))
-                        .child(div().px_1().rounded_sm().truncate().child(label("text")))
                         .child(
                             div()
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
+                                .truncate()
+                                .child(label("text")),
+                        )
+                        .child(
+                            div()
+                                .px_1()
+                                .rounded(radius::SMALL)
                                 .truncate()
                                 .bg(rgb(p.hover))
                                 .child(label("bgHover")),
@@ -94,7 +101,7 @@ fn ui_preview(p: ThemePalette, name: &str) -> gpui::Div {
                         .child(
                             div()
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .truncate()
                                 .text_color(rgb(p.accent))
                                 .child(label("accent")),
@@ -136,7 +143,7 @@ fn ui_preview(p: ThemePalette, name: &str) -> gpui::Div {
                             div()
                                 .px_2()
                                 .py_0p5()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .bg(rgb(p.input))
                                 .border_1()
                                 .border_color(rgb(p.focus_ring))
@@ -165,7 +172,7 @@ fn terminal_preview(p: ThemePalette, code_font_family: SharedString) -> gpui::Di
         .flex_1()
         .gap_0p5()
         .p_2()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .bg(rgb(p.terminal_bg))
         .text_color(rgb(p.terminal_fg))
         .font_family(code_font_family)
@@ -236,10 +243,16 @@ fn terminal_preview(p: ThemePalette, code_font_family: SharedString) -> gpui::Di
                 .gap_0p5()
                 .pt_1()
                 .children([0usize, 8].map(|start| {
-                    div().flex().gap_0p5().children(
-                        (start..start + 8)
-                            .map(|index| div().h(px(8.)).flex_1().rounded_sm().bg(ansi(index))),
-                    )
+                    div()
+                        .flex()
+                        .gap_0p5()
+                        .children((start..start + 8).map(|index| {
+                            div()
+                                .h(px(8.))
+                                .flex_1()
+                                .rounded(radius::SMALL)
+                                .bg(ansi(index))
+                        }))
                 })),
         )
 }

@@ -1,6 +1,7 @@
 use gpui::{AnyElement, App, IntoElement, MouseButton, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_files::sftp::SftpRemoteIdentity;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaIconButton, NyaInputShell, NyaPopover, NyaPopoverAlign, NyaPopoverGroup,
     NyaPopoverPlacement, NyaScrollable, ThemePalette, presentation::gpui_code_font_family,
@@ -98,7 +99,7 @@ impl Picker<'_> {
                     .h(px(row_height))
                     .flex_none()
                     .px(px(10.))
-                    .rounded(px(5.))
+                    .rounded(radius::CONTROL)
                     .flex()
                     .items_center()
                     .gap_2()
@@ -188,7 +189,7 @@ impl Picker<'_> {
             .debug_selector(move || menu_selector.clone())
             .w(px(328.))
             .py(px(4.))
-            .rounded(px(8.))
+            .rounded(radius::CARD)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))

@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "目錄載入失敗：%{error}"
   },
   "fileTransfer": {
+    "expandQueue": "展開傳輸佇列",
+    "collapseQueue": "收合傳輸佇列",
     "removeRecord": "移除記錄",
     "direction": "方向",
     "directionUpload": "上傳",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "系統記錄的登入工作階段，不代表所有 SSH 連線。"
   },
   "savedConnections": {
+    "currentSession": "目前工作階段",
     "tags": "標籤",
     "address": "位址",
     "openFileManager": "開啟檔案管理員",

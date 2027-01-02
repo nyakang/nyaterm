@@ -4,6 +4,7 @@ use gpui::{
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::connection_types::{ConnectionTypeDragPreview, drop_target_index};
 use nyaterm_ui::icons::{connection_type_icon, mono_icon, resolve_connection_icon};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaSwitch, NyaTooltip, ThemePalette,
 };
@@ -129,7 +130,7 @@ impl SettingsPanel {
         let mut list = div()
             .debug_selector(|| "connection-types-list".to_string())
             .bg(rgb(palette.input))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgba((palette.border << 8) | 0x99))
             .overflow_hidden()
@@ -228,10 +229,10 @@ impl SettingsPanel {
                         div()
                             .debug_selector(move || format!("connection-type-default-{id_str}"))
                             .flex_none()
-                            .rounded(px(4.))
+                            .rounded(radius::SMALL)
                             .border_1()
                             .border_color(rgba((palette.primary << 8) | 0x55))
-                            .bg(rgba((palette.primary << 8) | 0x1f))
+                            .bg(rgb(palette.row_style().selected))
                             .px(px(6.))
                             .py(px(1.))
                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
@@ -326,7 +327,7 @@ impl SettingsPanel {
                     if payload.kind == kind {
                         this
                     } else {
-                        this.bg(rgba((palette.primary << 8) | 0x12))
+                        this.bg(rgb(palette.row_style().inactive))
                     }
                 })
                 .on_drag_move(cx.listener(

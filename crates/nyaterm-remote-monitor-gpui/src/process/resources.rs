@@ -1,11 +1,12 @@
 use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb, svg};
+use nyaterm_ui::visual::radius;
 
 use nyaterm_ui::NyaTooltip;
 use nyaterm_ui::ThemePalette;
 
 pub(crate) fn usage_color(palette: ThemePalette, ratio: f64) -> gpui::Hsla {
     if ratio >= 0.9 {
-        rgb(0xfb7185).into()
+        rgb(palette.danger).into()
     } else if ratio >= 0.7 {
         rgb(palette.warning).into()
     } else {
@@ -37,7 +38,7 @@ pub(crate) fn compact_remote_svg_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(rgb(palette.text_muted))
         .cursor_pointer()
         .hover(|this| {

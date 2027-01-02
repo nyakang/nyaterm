@@ -8,6 +8,7 @@ use nyaterm_core::{CloudConflictKind, CloudConflictPreview, truncate_preview};
 use nyaterm_i18n::t;
 use nyaterm_ui::overlay::dialog_action_button;
 use nyaterm_ui::presentation::{compact_id, gpui_code_font_family};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaScrollable as _, NyaSelectOption, ThemePalette, small_button};
 use std::rc::Rc;
 
@@ -214,7 +215,7 @@ impl ConflictCard<'_> {
             return div()
                 .flex_none()
                 .m_2()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.warning))
                 .bg(rgb(palette.input))
@@ -261,7 +262,7 @@ impl ConflictCard<'_> {
                         .gap_2()
                         .child(
                             div()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.input))
@@ -285,7 +286,7 @@ impl ConflictCard<'_> {
                         .when_some(recovery_revision, |this, revision| {
                             this.child(
                                 div()
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .bg(rgb(palette.input))
@@ -330,7 +331,7 @@ impl ConflictCard<'_> {
         });
 
         div()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgba((palette.warning << 8) | 0x4d))
             .bg(rgba((palette.warning << 8) | 0x1a))
@@ -405,7 +406,7 @@ fn cloud_sync_conflict_stat(
     let label: SharedString = label.into();
     div()
         .min_w_0()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))

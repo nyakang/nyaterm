@@ -7,6 +7,7 @@
 //! layout is mirrored into the host tab's `WorkspacePaneNode` tree, so the
 //! existing pane renderer, input routing, and close paths apply unchanged.
 
+use nyaterm_ui::visual::radius;
 use std::collections::HashMap;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg};
@@ -589,7 +590,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .hover(|style| style.bg(rgba((palette.warning << 8) | 0x1a)))
                 .child(
                     svg()
@@ -794,7 +795,7 @@ impl NyaTermApp {
                     .right_0()
                     .mb_1()
                     .w(px(256.))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface_elevated))
@@ -814,7 +815,7 @@ impl NyaTermApp {
                                 "tmux-suggestion-{host_id}-{entry}"
                             )))
                             .w_full()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .px_2()
                             .py_1p5()
                             .cursor_pointer()
@@ -886,7 +887,7 @@ fn tmux_strip_icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .hover(|style| style.bg(rgb(palette.hover)))
         .child(svg().size(px(14.)).path(icon).text_color(rgb(tint)))
         .child(

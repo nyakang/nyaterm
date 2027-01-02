@@ -8,6 +8,7 @@ use super::{
 };
 use gpui::prelude::*;
 use nyaterm_ui::NyaScrollable;
+use nyaterm_ui::visual::radius;
 fn render_card_footer(
     state: &DashboardSnapshot,
     sample: Option<&MonitoringSample>,
@@ -24,7 +25,7 @@ fn render_card_footer(
         return div()
             .px_2p5()
             .py_1p5()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(err_border))
             .bg(rgb(err_bg))
@@ -236,7 +237,7 @@ fn render_target_card(
         .flex_col()
         .gap_3()
         .p_3p5()
-        .rounded_lg()
+        .rounded(radius::CARD)
         .border_1()
         .border_color(rgb(border_color))
         .bg(rgb(palette.surface))

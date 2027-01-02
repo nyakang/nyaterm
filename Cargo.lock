@@ -8665,6 +8665,7 @@ name = "nyaterm-ui"
 version = "2.2.2"
 dependencies = [
  "anyhow",
+ "csscolorparser",
  "gpui",
  "gpui-base",
  "gpui-kit",

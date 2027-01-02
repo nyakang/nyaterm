@@ -1,5 +1,6 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_section;
+use nyaterm_ui::visual::radius;
 use std::collections::HashMap;
 
 use gpui::{Context, FocusHandle, FontWeight, IntoElement, div, prelude::*, px, rgb, rgba};
@@ -204,7 +205,7 @@ impl SettingsPanel {
                         div()
                             .size(px(24.))
                             .flex_none()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .bg(rgb(palette.hover))
                             .flex()
                             .items_center()

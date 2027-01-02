@@ -9,6 +9,7 @@ use nyaterm_settings_gpui::{
     cloud_sync::provider_label,
     sections::cloud_history::{cloud_sync_status_dot_color, format_cloud_provider},
 };
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
@@ -211,7 +212,7 @@ impl SettingsPanel {
                         .when(!form_enabled, |this| {
                             this.child(
                                 div()
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(rgb(palette.warning))
                                     .bg(rgba((palette.warning << 8) | 0x14))
@@ -246,7 +247,7 @@ impl SettingsPanel {
                         .when_some(action_block_message, |this, message| {
                             this.child(
                                 div()
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(rgb(palette.warning))
                                     .bg(rgba((palette.warning << 8) | 0x14))
@@ -349,7 +350,7 @@ impl SettingsPanel {
                             this.child(
                                 div()
                                     .min_w_0()
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(border_color)
                                     .bg(bg_color)
@@ -759,7 +760,7 @@ fn cloud_sync_status_tile(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     div()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgba(palette.card_border_rgba()))
         .bg(rgb(palette.surface_elevated))

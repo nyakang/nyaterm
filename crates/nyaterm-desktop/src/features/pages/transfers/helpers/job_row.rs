@@ -118,7 +118,9 @@ fn transfer_job_detail(
         labels,
     )
 }
-fn transfer_job_progress_percent(job: &TransferJobRowSnapshot) -> Option<f32> {
+pub(in crate::features::pages::transfers) fn transfer_job_progress_percent(
+    job: &TransferJobRowSnapshot,
+) -> Option<f32> {
     progress::transfer_job_progress_percent(
         queue_status(job.status),
         matches!(job.kind, TransferJobKind::SendTo { .. }),

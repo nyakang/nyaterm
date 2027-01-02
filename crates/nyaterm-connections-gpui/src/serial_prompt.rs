@@ -2,6 +2,7 @@
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px, rgb};
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 
 pub struct Controls {
     pub device: Option<AnyElement>,
@@ -52,7 +53,7 @@ pub fn render(palette: ThemePalette, model: Presentation, controls: Controls) ->
                 div()
                     .h(px(height))
                     .w_full()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .px_2()

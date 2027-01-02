@@ -13,6 +13,7 @@ use gpui::{
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaInputShell, NyaScrollable};
 
 /// The browser path bar.
@@ -61,7 +62,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_path_row(
                 .px_1()
                 .flex()
                 .items_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(rgb(palette.primary))
                 .bg(rgb(palette.input_surface()))
@@ -330,7 +331,7 @@ impl NyaTermApp {
                             .id(SharedString::from("transfer-browser-path-menu-retry"))
                             .h(px(26.))
                             .px_2()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .flex()
                             .items_center()
                             .text_xs()
@@ -388,7 +389,7 @@ impl NyaTermApp {
                         .left(px(menu_x))
                         .w(px(menu_width))
                         .h(px(menu_height))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(self.shell_surface_color(palette.bg))

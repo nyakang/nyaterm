@@ -14,6 +14,7 @@ use gpui::{
 };
 use nyaterm_core::QuickCommand;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaContextMenu, NyaHoverCard, NyaMenuItem, NyaPopoverPlacement, NyaScrollable, ThemePalette,
     overlay::APP_OVERLAY_PRIORITY,
@@ -79,7 +80,7 @@ impl QuickCommandPanelProps {
                 .h(px(30.))
                 .w_full()
                 .px_2()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .flex()
                 .items_center()
                 .gap_2()
@@ -241,7 +242,7 @@ impl QuickCommandPanelProps {
                         .relative()
                         .occlude()
                         .w(px(312.))
-                        .rounded_lg()
+                        .rounded(radius::CARD)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(popover_bg)
@@ -277,7 +278,7 @@ impl QuickCommandPanelProps {
                                         .h(px(28.))
                                         .w_full()
                                         .px_2()
-                                        .rounded_md()
+                                        .rounded(radius::CONTROL)
                                         .flex()
                                         .items_center()
                                         .gap_2()

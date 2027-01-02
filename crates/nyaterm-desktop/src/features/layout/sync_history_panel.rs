@@ -1,5 +1,6 @@
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
+use nyaterm_ui::visual::radius;
 
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
@@ -280,7 +281,7 @@ impl NyaTermApp {
                     .truncate()
                     .px_1p5()
                     .py(px(1.))
-                    .rounded(px(4.))
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgba(palette.card_border_rgba()))
                     .bg(rgb(palette.surface_elevated))
@@ -387,7 +388,7 @@ impl NyaTermApp {
                 .mx_2()
                 .mt_2()
                 .p_2p5()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgba((accent_color << 8) | 0x66))
                 .bg(rgb(palette.surface_elevated))
@@ -411,7 +412,7 @@ impl NyaTermApp {
                             div()
                                 .px_1p5()
                                 .py(px(1.))
-                                .rounded(px(4.))
+                                .rounded(radius::SMALL)
                                 .bg(rgba((accent_color << 8) | 0x22))
                                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .font_weight(FontWeight(600.))

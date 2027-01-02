@@ -4,6 +4,7 @@ use super::{
 };
 use gpui::{AnyElement, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaScrollable, ThemePalette,
     icons::{color_icon, mono_icon},
@@ -44,7 +45,7 @@ pub fn source_tile(
         .flex_none()
         .w(px(132.))
         .min_h(px(78.))
-        .rounded(px(6.))
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(if selected {
             palette.primary

@@ -1,6 +1,7 @@
 use gpui::prelude::*;
-use gpui::{Context, FontWeight, IntoElement, Render, Window, div, px, rgb, rgba};
+use gpui::{Context, FontWeight, IntoElement, Render, Window, div, px, rgb};
 use nyaterm_core::truncate_preview;
+use nyaterm_ui::visual::radius;
 
 #[derive(Clone)]
 pub struct ConnectionDragPayload {
@@ -46,6 +47,7 @@ impl ConnectionDragPreview {
 
 impl Render for ConnectionDragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = nyaterm_ui::visual::FloatingColors::current(cx);
         let destination = self
             .payload
             .panel
@@ -59,10 +61,12 @@ impl Render for ConnectionDragPreview {
                 false,
                 16.,
             ),
-            None => {
-                nyaterm_ui::icons::mono_icon("icons/conn/folder.svg", rgb(0x58a6ff).into(), 13.)
-                    .into_any_element()
-            }
+            None => nyaterm_ui::icons::mono_icon(
+                "icons/conn/folder.svg",
+                rgb(colors.accent).into(),
+                13.,
+            )
+            .into_any_element(),
         };
         div()
             .pl(self.position.x - px(90.))
@@ -75,10 +79,10 @@ impl Render for ConnectionDragPreview {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
-                    .border_color(rgb(0x388bfd))
-                    .bg(rgba(0x0d1117ee))
+                    .border_color(rgb(colors.accent))
+                    .bg(rgb(colors.surface.background))
                     .shadow_lg()
                     .child(icon)
                     .child(
@@ -87,7 +91,7 @@ impl Render for ConnectionDragPreview {
                             .flex_1()
                             .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                             .font_weight(nyaterm_ui::typography::UI_WEIGHT_ACTIVE)
-                            .text_color(rgb(0xe5edf7))
+                            .text_color(rgb(colors.surface.text))
                             .flex()
                             .flex_col()
                             .child(truncate_preview(&self.payload.label, 24))

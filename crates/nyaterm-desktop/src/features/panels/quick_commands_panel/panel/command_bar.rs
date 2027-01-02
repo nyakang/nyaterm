@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -206,7 +207,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .gap_1()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(if popup_open {
                     rgb(palette.link)
@@ -214,7 +215,7 @@ impl NyaTermApp {
                     rgba((palette.border << 8) | 0x66)
                 })
                 .bg(if popup_open {
-                    rgba((palette.primary << 8) | 0x24)
+                    rgb(palette.row_style().selected)
                 } else {
                     rgba((palette.surface_elevated << 8) | 0x4d)
                 })
@@ -226,7 +227,10 @@ impl NyaTermApp {
                     rgb(palette.text_muted)
                 })
                 .cursor_pointer()
-                .hover(move |this| this.bg(rgb(palette.hover)).text_color(rgb(palette.text)))
+                .hover(move |this| {
+                    this.bg(rgb(palette.row_style().hover_for(popup_open)))
+                        .text_color(rgb(palette.text))
+                })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .tooltip(move |window, cx| NyaTooltip::new(tooltip_text.clone()).build(window, cx))
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -446,7 +450,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .cursor_pointer()
                 .hover(move |this| this.bg(rgb(palette.hover)))
                 .child(
@@ -471,7 +475,7 @@ impl NyaTermApp {
                 div()
                     .h(px(28.))
                     .w_full()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgb(palette.surface_elevated))
                     .flex()
                     .items_center()

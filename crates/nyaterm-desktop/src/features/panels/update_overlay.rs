@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{AnyElement, Context, FontWeight, IntoElement, div, prelude::*, px, relative, rgb, svg};
 use nyaterm_core::NativeUpdateInfo;
@@ -389,13 +390,13 @@ fn download_progress(
             div()
                 .h(px(8.))
                 .w_full()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .bg(rgb(palette.hover))
                 .child(
                     div()
                         .h_full()
                         .w(relative(ratio))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .bg(rgb(palette.primary)),
                 ),
         )
@@ -434,7 +435,7 @@ fn release_notes(
                 .text_xs()
                 .font_weight(FontWeight(600.))
                 .text_color(rgb(palette.text_muted))
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .hover(|style| style.bg(rgb(palette.hover)))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.update.update(cx, |update, cx| {
@@ -464,7 +465,7 @@ fn release_notes(
                     .id("update-release-notes")
                     .max_h(max_height)
                     .overflow_y_scrollbar()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .p_3()

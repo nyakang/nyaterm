@@ -5,6 +5,7 @@ use gpui::{
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaIconButton;
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 /// Interactive label/value card shown after hovering a saved connection.
 ///
@@ -157,10 +158,10 @@ impl RenderOnce for ConnectionDetailsHoverCard {
             .id(SharedString::from(content_selector.clone()))
             .debug_selector(move || content_selector.clone())
             .w(px(220.))
-            .rounded_md()
+            .rounded(radius::FLOATING)
             .border_1()
             .border_color(rgb(self.palette.border))
-            .bg(rgb(self.palette.surface_elevated))
+            .bg(rgb(self.palette.floating))
             .shadow_lg()
             .px_2()
             .py(px(6.))

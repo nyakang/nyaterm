@@ -334,6 +334,17 @@ impl NyaTermApp {
             .collect();
 
         TransferQueuePresentation {
+            running_index: rows
+                .iter()
+                .position(|r| r.status == TransferJobStatus::Running),
+            running_count: rows
+                .iter()
+                .filter(|r| r.status == TransferJobStatus::Running)
+                .count(),
+            failed_count: rows
+                .iter()
+                .filter(|r| r.status == TransferJobStatus::Failed)
+                .count(),
             rows,
             has_running,
             has_paused,

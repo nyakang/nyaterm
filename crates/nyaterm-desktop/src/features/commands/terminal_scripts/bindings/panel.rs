@@ -6,6 +6,7 @@ use gpui::{
 use nyaterm_automation_runtime::syntax::BindingKind;
 use nyaterm_commands_gpui::scripts::{self, ScriptAction, targets::TargetList};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaCheckbox, NyaInputShell, NyaSelect, NyaSelectOption};
 
 use super::super::ui_state::ScriptRunPrompt;
@@ -91,7 +92,7 @@ impl Render for ScriptBindingsPanel {
             form = form.child(
                 div()
                     .p_4()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgb(palette.surface))
                     .child(t!("automation.noBindings")),
             );

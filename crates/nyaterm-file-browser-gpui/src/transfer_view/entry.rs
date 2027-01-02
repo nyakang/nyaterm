@@ -8,16 +8,19 @@ use gpui::{
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
 use nyaterm_ui::icons::transfer_entry_icon;
 use nyaterm_ui::presentation::gpui_code_font_family;
+use nyaterm_ui::visual::radius;
+use nyaterm_ui::visual::{RowStyle, RowVisualState};
 use nyaterm_ui::{NyaHoverCard, ThemePalette};
-use std::collections::HashSet;
 
 pub struct EntryPresentation<'a> {
     pub cut: bool,
     pub palette: ThemePalette,
     pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub entry: SftpFileEntry,
-    pub selected_remote_path: Option<String>,
-    pub selected_remote_paths: &'a HashSet<String>,
+    pub row_state: RowVisualState,
+    pub row_style: RowStyle,
+    pub viewport: &'a gpui::ScrollHandle,
+    pub panel_width: f32,
     pub column_widths: TransferBrowserColumnWidths,
     pub rename: Option<InlineRename>,
     pub drag: Option<RowDragDecorator>,
@@ -39,10 +42,14 @@ pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
         .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
-        .rounded_sm()
-        .bg(gpui::rgba(0x00000000))
+        .relative()
+        .group("nya-list-row")
+        .child(
+            palette
+                .row_style()
+                .background(RowVisualState::default(), metrics.row_inset()),
+        )
         .cursor_default()
-        .hover(|this| this.bg(rgb(palette.hover)))
         .on_click(cx.listener(|panel, event: &ClickEvent, window, cx| {
             if event.click_count() >= 2 && !event.modifiers().modified() {
                 panel.dispatch_browser(BrowserAction::ParentOpen, Some(window), cx);
@@ -62,7 +69,8 @@ pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_2()
+                .pl(px(metrics.row_inset() + nyaterm_ui::visual::space::LABEL))
+                .pr_2()
                 .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .text_color(rgb(palette.text))
                 .child(transfer_entry_icon(palette, "..", true, false, false))
@@ -132,8 +140,10 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
         palette,
         metrics,
         entry,
-        selected_remote_path,
-        selected_remote_paths,
+        row_state,
+        row_style,
+        viewport,
+        panel_width,
         column_widths,
         rename,
         drag,
@@ -143,8 +153,6 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
     let mouse_move_path = entry_identity.clone();
     let mouse_up_out_path = entry_identity.clone();
     let context_path = entry_identity.clone();
-    let is_selected = selected_remote_path.as_deref() == Some(entry_identity.as_str());
-    let is_marked = selected_remote_paths.contains(&entry_identity);
     let is_renaming = rename.is_some();
     let name_click_path = entry_identity.clone();
     let rename_double_click_path = entry_identity.clone();
@@ -152,7 +160,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
     let rename_has_error = rename.as_ref().is_some_and(|rename| rename.invalid);
     let mut rename_input = rename.and_then(|rename| rename.input);
     let is_directory = entry.is_directory();
-    let is_marked_or_selected = is_selected || is_marked;
+    let is_marked_or_selected = row_state.selected;
     let size_display = if is_directory {
         "-".to_string()
     } else {
@@ -230,15 +238,10 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
         .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
-        .bg(if is_marked_or_selected {
-            gpui::rgba((palette.primary << 8) | 0x1a)
-        } else {
-            gpui::rgba(0x00000000)
-        })
+        .relative()
+        .group("nya-list-row")
+        .child(row_style.viewport_background(row_state, metrics.row_inset(), viewport, panel_width))
         .cursor_default()
-        .when(!is_marked_or_selected, |this| {
-            this.hover(|this| this.bg(rgb(palette.hover)))
-        })
         .when_some(drag, |this, decorate| decorate(this))
         .on_mouse_down(
             MouseButton::Middle,
@@ -319,10 +322,11 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_2()
+                .pl(px(metrics.row_inset() + nyaterm_ui::visual::space::LABEL))
+                .pr_2()
                 .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .text_color(if is_marked_or_selected {
-                    rgb(palette.primary)
+                    rgb(row_style.text)
                 } else {
                     rgb(palette.text)
                 })
@@ -373,7 +377,9 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                             })
                             // A name that cannot be saved reddens the box.
                             .when(rename_has_error, |this| {
-                                this.rounded_sm().border_1().border_color(rgb(0x7f1d1d))
+                                this.rounded(radius::SMALL)
+                                    .border_1()
+                                    .border_color(rgb(palette.danger))
                             })
                             // Escape and Enter belong to the row, which the box
                             // leaves unconsumed.
@@ -426,7 +432,11 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .truncate()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_family(gpui_code_font_family())
-                .text_color(rgb(palette.text_muted))
+                .text_color(rgb(if row_state.selected {
+                    row_style.muted
+                } else {
+                    palette.text_muted
+                }))
                 .child(modified_display),
         )
         .child(
@@ -437,7 +447,11 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .truncate()
                 .text_right()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
+                .text_color(rgb(if row_state.selected {
+                    row_style.muted
+                } else {
+                    palette.text_muted
+                }))
                 .child(size_display),
         )
         .child(
@@ -448,7 +462,11 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .truncate()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_family(gpui_code_font_family())
-                .text_color(rgb(palette.text_muted))
+                .text_color(rgb(if row_state.selected {
+                    row_style.muted
+                } else {
+                    palette.text_muted
+                }))
                 .child(permissions_display),
         )
         .child(
@@ -458,7 +476,11 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .px_2()
                 .truncate()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
+                .text_color(rgb(if row_state.selected {
+                    row_style.muted
+                } else {
+                    palette.text_muted
+                }))
                 .child(if entry.owner.is_empty() {
                     "-".to_string()
                 } else {
@@ -472,7 +494,11 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .px_2()
                 .truncate()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
+                .text_color(rgb(if row_state.selected {
+                    row_style.muted
+                } else {
+                    palette.text_muted
+                }))
                 .child(if entry.group.is_empty() {
                     "-".to_string()
                 } else {

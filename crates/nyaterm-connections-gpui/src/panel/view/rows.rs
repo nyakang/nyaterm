@@ -1,4 +1,5 @@
 use nyaterm_ui::icons::{resolve_connection_icon, saved_connection_icon};
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 use gpui::{
@@ -20,14 +21,13 @@ use crate::panel::interaction::{
 use crate::panel::{ConnectionListSnapshot, ConnectionPanel};
 use nyaterm_core::connection_list::ConnectionSectionHeader;
 use nyaterm_ui::icons::mono_icon;
-fn connection_group_icon(expanded: bool) -> gpui::Svg {
-    // Tauri GroupNodeItem uses Tailwind 4's text-amber-500/70.
+fn connection_group_icon(expanded: bool, palette: nyaterm_ui::ThemePalette) -> gpui::Svg {
     let path = if expanded {
         "icons/session/folder-open.svg"
     } else {
         "icons/conn/folder.svg"
     };
-    mono_icon(path, rgb(0xfe9a00).into(), 16.).opacity(0.7)
+    mono_icon(path, rgb(palette.warning).into(), 16.)
 }
 
 pub(crate) fn connection_section(
@@ -72,7 +72,7 @@ pub(crate) fn connection_section(
         .gap(px(6.))
         .px_2()
         .pl(px(8. + section.depth as f32 * 16.))
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .cursor_default()
         .bg({
             let drop_inside = snapshot.drop_position_for_kind_target(
@@ -175,7 +175,7 @@ pub(crate) fn connection_section(
                 })
                 .text_color(rgb(palette.text_muted)),
         )
-        .child(connection_group_icon(expanded))
+        .child(connection_group_icon(expanded, palette))
         .child(if editing_group {
             connection_group_editor_input_box(snapshot, cx)
         } else {
@@ -230,7 +230,7 @@ pub(crate) fn connection_inline_group_editor_row(
         .gap(px(6.))
         .px_2()
         .pl(px(connection_tree_indent_px(depth)))
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .bg(rgb(palette.hover))
         .on_mouse_down(
             MouseButton::Left,
@@ -246,7 +246,7 @@ pub(crate) fn connection_inline_group_editor_row(
                 .path("icons/fe/forward.svg")
                 .text_color(rgb(palette.text_muted)),
         )
-        .child(connection_group_icon(false))
+        .child(connection_group_icon(false, palette))
         .child(connection_group_editor_input_box(snapshot, cx))
         .when_some(editor_error, |this, error| {
             this.child(
@@ -278,15 +278,13 @@ fn connection_group_editor_input_box(
 pub(crate) fn saved_connection_row(
     snapshot: &ConnectionListSnapshot,
     connection: SavedConnection,
+    state: nyaterm_ui::visual::RowVisualState,
     depth: usize,
     hover_viewport: &gpui::ScrollHandle,
     cx: &mut Context<ConnectionPanel>,
 ) -> impl IntoElement {
     let drag_scroll = hover_viewport.clone();
-    let selected = snapshot.is_selected(&connection.id);
-    // The arrow keys walk filtered results without disturbing the selection,
-    // so the active row gets its own fainter wash plus a ring.
-    let keyboard_active = snapshot.is_keyboard_active(&connection.id);
+    let selected = state.selected;
     let connect_id = connection.id.clone();
     let select_id = connection.id.clone();
     let menu_id = connection.id.clone();
@@ -336,6 +334,19 @@ pub(crate) fn saved_connection_row(
     }
     let mut details = connection_detail_rows(&connection, &snapshot.connections_by_id);
     let share_text = connection_share_text(&connection, &details);
+    let current = snapshot.key.current_connection.as_ref() == Some(&connection.id);
+    if current {
+        // Keep transient session state out of the share payload and row width.
+        details.insert(
+            0,
+            ConnectionDetailRow {
+                label: "●".into(),
+                value: nyaterm_i18n::t!("savedConnections.currentSession").into_owned(),
+                copy_value: None,
+                multiline: false,
+            },
+        );
+    }
     let warning = snapshot.warnings.get(&connection.id);
     if let Some(message) = warning {
         details.insert(
@@ -366,8 +377,8 @@ pub(crate) fn saved_connection_row(
             tags: connection.tags.clone(),
             depth,
             palette,
-            selected,
-            keyboard_active,
+            state,
+            current,
             drop_before: show_before,
             drop_after: show_after,
             drop_inside: show_inside,

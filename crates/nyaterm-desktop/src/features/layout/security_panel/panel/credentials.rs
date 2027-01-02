@@ -1,6 +1,7 @@
 mod group;
 
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
 use nyaterm_core::truncate_preview;
@@ -45,7 +46,7 @@ impl NyaTermApp {
         {
             let entry_count = entries.len();
             let mut rows = div()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .overflow_hidden();

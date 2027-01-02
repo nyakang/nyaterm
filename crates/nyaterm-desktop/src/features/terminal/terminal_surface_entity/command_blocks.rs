@@ -261,6 +261,7 @@ impl TerminalSurface {
         snapshot: &TerminalSnapshot,
         y_offset: f32,
         height: f32,
+        rule_bottom: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut rail = div()
@@ -275,8 +276,8 @@ impl TerminalSurface {
                     .left(px(8.0))
                     .top_0()
                     .w(px(1.0))
-                    .h_full()
-                    .bg(rgb(self.palette.border)),
+                    .h(px(rule_bottom.max(0.)))
+                    .bg(gpui::rgba(self.palette.divider_border_rgba())),
             );
         if self.protocol_state.alternate_screen || self.protocol_state.mouse_reporting {
             return rail.into_any_element();

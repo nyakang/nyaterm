@@ -1,5 +1,6 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, rgb};
 use nyaterm_core::truncate_preview;
@@ -116,7 +117,7 @@ impl SettingsPanel {
             .when_some(user_code, |this, code| {
                 this.child(
                     div()
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(rgb(palette.input))
@@ -178,7 +179,7 @@ impl SettingsPanel {
                     this.child(
                         div()
                             .min_w_0()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(palette.surface))

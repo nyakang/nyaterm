@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{Context, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb, rgba, svg};
 use nyaterm_ui::NyaTooltip;
@@ -47,7 +48,7 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .cursor_pointer()
             .hover(|this| this.bg(rgb(palette.hover)))
             .child(
@@ -94,7 +95,7 @@ impl NyaTermApp {
                     .top(px(popover_y))
                     .w(px(320.))
                     .overflow_hidden()
-                    .rounded_lg()
+                    .rounded(radius::CARD)
                     .border_1()
                     .border_color(rgba((palette.border << 8) | 0x99))
                     .bg(self.shell_surface_color(palette.surface))

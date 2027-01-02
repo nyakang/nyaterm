@@ -5,6 +5,7 @@ use gpui::{
 use nyaterm_core::app_identity::AppFlavor;
 use nyaterm_i18n::t;
 use nyaterm_store::data_directory::{self, DataDirectoryError, PreparedSwitch, SwitchMode};
+use nyaterm_ui::visual::radius;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
@@ -106,7 +107,7 @@ impl SettingsPanel {
                                     .flex_1()
                                     .min_w_0()
                                     .overflow_hidden()
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .bg(rgb(palette.input))
@@ -172,7 +173,7 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.warning))
             .px_3()

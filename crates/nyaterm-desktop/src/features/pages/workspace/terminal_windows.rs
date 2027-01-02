@@ -7,6 +7,7 @@ use gpui::{
     rgba,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 impl NyaTermApp {
     // Keep recursion separate from chrome construction: in unoptimized Windows
@@ -146,15 +147,20 @@ impl NyaTermApp {
             .flex_col()
             .overflow_hidden()
             .when(modern, |this| {
-                let radius = if is_multi_leaf { 6. } else { 8. };
+                let radius = if is_multi_leaf {
+                    radius::CONTROL
+                } else {
+                    radius::CARD
+                };
                 let border = if is_multi_leaf && is_active_group {
                     palette.modern_focus_border_rgba()
                 } else {
                     palette.modern_card_border_rgba()
                 };
-                this.rounded(px(radius))
+                this.rounded(radius)
                     .border_1()
                     .border_color(rgba(border))
+                    .shadow(palette.island_shadows())
                     .bg(self.shell_transparent_color(palette.bg))
             })
             .when(!self.workspace_title_tabs_integrated(), |this| {
@@ -369,7 +375,7 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_2()
             .border_color(accent)
             .bg(rgba((palette.link << 8) | 0x28));
@@ -395,7 +401,7 @@ impl NyaTermApp {
             .child(
                 zone_box.child(
                     div()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(accent)
                         .bg(self.shell_surface_color(palette.surface))

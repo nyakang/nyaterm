@@ -3,6 +3,7 @@ use gpui::{
 };
 use nyaterm_core::terminal_macro::runner::PauseReason;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaInputShell, NyaScrollable as _, ThemePalette};
 pub struct Recording {
     pub paused: bool,
@@ -47,7 +48,7 @@ pub fn controls(
         .bg(rgb(palette.surface))
         .border_1()
         .border_color(rgb(palette.border))
-        .rounded_lg()
+        .rounded(radius::CARD)
         .shadow_md()
         .p_2();
     if let Some(recording) = recording {

@@ -1,5 +1,6 @@
 use crate::{editor::controls::Controls, models::NetworkTunnelEditorField as Field};
 use gpui::Entity;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaInputState, NyaNumberInputState, NyaSelectState, sizing::UiMetrics};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -177,7 +178,7 @@ pub fn render_tunnel_section_frame(props: TunnelSectionFrameProps) -> AnyElement
 
     div()
         .id(SharedString::from(format!("tunnel-section-{}", props.id)))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .child(
@@ -310,56 +311,59 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
             t!("network.selectedConnection"),
             &inputs.connection_selector,
         ))
-        .child(controls.input(
-            Field::BindAddress.id(),
-            t!("network.bindAddress"),
-            &inputs.bind_address_input,
-        ))
         .child(
-            div()
-                .grid()
-                .grid_cols(2)
-                .gap_2()
-                .child(controls.port(
-                    Field::ListenPort.id(),
-                    match editor.tunnel_type.as_str() {
-                        "remote" => t!("network.listenPortRemote"),
-                        "dynamic" => t!("network.listenPortDynamic"),
-                        _ => t!("network.listenPortLocal"),
-                    },
-                    &inputs.listen_port_input,
+            nyaterm_ui::presentation::forms::section(palette)
+                .child(controls.input(
+                    Field::BindAddress.id(),
+                    t!("network.bindAddress"),
+                    &inputs.bind_address_input,
                 ))
+                .child(
+                    div()
+                        .grid()
+                        .grid_cols(2)
+                        .gap_2()
+                        .child(controls.port(
+                            Field::ListenPort.id(),
+                            match editor.tunnel_type.as_str() {
+                                "remote" => t!("network.listenPortRemote"),
+                                "dynamic" => t!("network.listenPortDynamic"),
+                                _ => t!("network.listenPortLocal"),
+                            },
+                            &inputs.listen_port_input,
+                        ))
+                        .when(!editor.is_dynamic(), |this| {
+                            this.child(controls.port(
+                                Field::TargetPort.id(),
+                                if editor.tunnel_type == "remote" {
+                                    t!("network.targetPortRemote")
+                                } else {
+                                    t!("network.targetPortLocal")
+                                },
+                                &inputs.target_port_input,
+                            ))
+                        }),
+                )
+                .when(editor.is_copy, |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("network.copyTunnelPortHint")),
+                    )
+                })
                 .when(!editor.is_dynamic(), |this| {
-                    this.child(controls.port(
-                        Field::TargetPort.id(),
+                    this.child(controls.input(
+                        Field::TargetHost.id(),
                         if editor.tunnel_type == "remote" {
-                            t!("network.targetPortRemote")
+                            t!("network.targetHostRemote")
                         } else {
-                            t!("network.targetPortLocal")
+                            t!("network.targetHostLocal")
                         },
-                        &inputs.target_port_input,
+                        &inputs.target_host_input,
                     ))
                 }),
         )
-        .when(editor.is_copy, |this| {
-            this.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("network.copyTunnelPortHint")),
-            )
-        })
-        .when(!editor.is_dynamic(), |this| {
-            this.child(controls.input(
-                Field::TargetHost.id(),
-                if editor.tunnel_type == "remote" {
-                    t!("network.targetHostRemote")
-                } else {
-                    t!("network.targetHostLocal")
-                },
-                &inputs.target_host_input,
-            ))
-        })
         .child(tunnel_editor_option(
             palette,
             "network-tunnel-editor-auto",
@@ -370,7 +374,7 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
         ))
         .child(
             div()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.input))
@@ -393,7 +397,9 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
                 ),
         )
         .when_some(editor.error.clone(), |this, error| {
-            this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
+            this.child(nyaterm_ui::presentation::forms::validation_message(
+                palette, error,
+            ))
         })
         .into_any_element()
 }
@@ -472,7 +478,7 @@ pub fn tunnel_editor_option(
     let detail: SharedString = detail.into();
     div()
         .id(SharedString::from(id.into()))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(if active {
             rgb(palette.link)
@@ -480,7 +486,7 @@ pub fn tunnel_editor_option(
             rgb(palette.border)
         })
         .bg(if active {
-            rgb(palette.hover)
+            rgb(palette.row_style().selected)
         } else {
             rgb(palette.bg)
         })
@@ -490,7 +496,7 @@ pub fn tunnel_editor_option(
         .flex_col()
         .gap_1()
         .cursor_pointer()
-        .hover(|this| this.bg(rgb(palette.surface)))
+        .hover(move |this| this.bg(rgb(palette.row_style().hover_for(active))))
         .child(
             div()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)

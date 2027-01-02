@@ -4,6 +4,7 @@ use gpui::{
 use nyaterm_ui::typography::{
     UI_BODY_REMS, UI_CAPTION_LINE, UI_CAPTION_REMS, UI_MICRO_REMS, UI_WEIGHT_HEADING,
 };
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaSelect, NyaSwitch, ThemePalette};
 use std::borrow::Cow;
 pub const EDITOR_CONTROL_HEIGHT_PX: f32 = NYA_FORM_CONTROL_HEIGHT_PX;
@@ -102,7 +103,7 @@ pub fn editor_callout(
         EditorCalloutTone::Warning => (palette.warning, palette.warning),
     };
     div()
-        .rounded(px(6.))
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgba((accent << 8) | 0x66))
         .bg(rgba((accent << 8) | 0x14))
@@ -173,7 +174,7 @@ pub fn editor_section_group(
         .child(
             div()
                 .min_w_0()
-                .rounded(px(8.))
+                .rounded(radius::CARD)
                 .border_1()
                 .border_color(rgba(palette.card_border_rgba()))
                 .bg(rgb(palette.surface))
@@ -365,7 +366,7 @@ pub fn icon_action_button_styled(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_size(UI_MICRO_REMS)
         .text_color(rgb(base_color))
         .cursor_pointer()

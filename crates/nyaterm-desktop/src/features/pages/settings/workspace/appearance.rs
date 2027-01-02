@@ -1,6 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
+use nyaterm_ui::visual::radius;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -216,7 +217,7 @@ impl SettingsPanel {
                                             .min_w_0()
                                             .flex_1()
                                             .px_3()
-                                            .rounded_sm()
+                                            .rounded(radius::SMALL)
                                             .border_1()
                                             .border_color(rgb(palette.border))
                                             .bg(rgb(palette.input))
@@ -753,7 +754,7 @@ impl SettingsPanel {
             .flex_col()
             .gap_2()
             .when(dragging, |row| {
-                row.rounded_md()
+                row.rounded(radius::CONTROL)
                     .bg(rgb(palette.surface_elevated))
                     .shadow_sm()
             })
@@ -1101,7 +1102,7 @@ fn appearance_font_drag_handle(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .hover(move |style| style.bg(rgb(palette.hover)))
         .cursor(if dragging {
             CursorStyle::ClosedHand

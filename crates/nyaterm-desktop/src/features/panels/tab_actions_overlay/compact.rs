@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::borrow::Cow;
 
@@ -460,7 +461,7 @@ impl NyaTermApp {
                 .id(SharedString::from("tab-actions-submenu"))
                 .debug_selector(|| "tab-actions-submenu".into())
                 .w(submenu_rows.fitted.width())
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border(FittedMenuRows::BORDER)
                 .border_color(rgb(palette.border))
                 .bg(self.shell_surface_color(palette.surface))
@@ -520,7 +521,7 @@ impl NyaTermApp {
                     .id(SharedString::from("tab-actions-menu"))
                     .absolute()
                     .p(FittedMenuRows::PADDING)
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border(FittedMenuRows::BORDER)
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))

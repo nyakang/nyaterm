@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -178,7 +179,7 @@ impl NyaTermApp {
             .flex_col()
             .gap_4()
             .p_3p5()
-            .rounded_lg()
+            .rounded(radius::CARD)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))
@@ -562,7 +563,7 @@ impl NyaTermApp {
             .flex_col()
             .gap_2p5()
             .p_3p5()
-            .rounded_lg()
+            .rounded(radius::CARD)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))
@@ -705,7 +706,7 @@ impl NyaTermApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.bg))

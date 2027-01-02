@@ -1,8 +1,9 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement as _, SharedString, Styled as _, div, prelude::*, px, rgb, rgba,
+    ParentElement as _, SharedString, Styled as _, div, prelude::*, px, rgb,
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_ui::{NyaNumberInputOptions, NyaScrollable as _, NyaSelectableText};
@@ -99,7 +100,7 @@ impl NyaTermApp {
             .bottom_0()
             .left_0()
             .right_0()
-            .bg(rgba(0x00000080))
+            .bg(nyaterm_ui::dialog::Backdrop::Standard.color(palette))
             .flex()
             .items_center()
             .justify_center()
@@ -118,7 +119,7 @@ impl NyaTermApp {
                 div()
                     .id(SharedString::from("tab-color-dialog"))
                     .w(px(300.))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.bg))
@@ -194,7 +195,7 @@ impl NyaTermApp {
             rows = rows.child(
                 div()
                     .col_span(columns)
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -282,7 +283,7 @@ impl NyaTermApp {
             .bottom_0()
             .left_0()
             .right_0()
-            .bg(rgba(0x00000080))
+            .bg(nyaterm_ui::dialog::Backdrop::Standard.color(palette))
             .flex()
             .items_center()
             .justify_center()
@@ -330,7 +331,7 @@ impl NyaTermApp {
                     .relative()
                     .left(px(offset.0))
                     .top(px(offset.1))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.bg))
@@ -485,7 +486,7 @@ impl NyaTermApp {
                 div()
                     .h(px(36.))
                     .px_3()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input_surface()))

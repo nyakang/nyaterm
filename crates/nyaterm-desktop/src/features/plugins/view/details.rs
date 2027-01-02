@@ -3,6 +3,7 @@ use gpui::{
 };
 use nyaterm_core::plugins::management::PluginKey;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
 
 use crate::features::plugins::projection::entry;
@@ -222,7 +223,7 @@ impl PluginPanel {
                         div()
                             .size(px(72.))
                             .flex_none()
-                            .rounded_lg()
+                            .rounded(radius::CARD)
                             .bg(rgb(palette.surface_elevated))
                             .flex()
                             .items_center()

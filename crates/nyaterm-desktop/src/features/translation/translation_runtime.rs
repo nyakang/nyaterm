@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use futures::StreamExt as _;
 use gpui::{Context, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
@@ -258,7 +259,7 @@ impl NyaTermApp {
         let source_box = div()
             .id(SharedString::from("translation-dialog-source"))
             .debug_selector(|| "translation-dialog-source".to_string())
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.input))
@@ -283,7 +284,7 @@ impl NyaTermApp {
         let mut result_box = div()
             .id(SharedString::from("translation-dialog-result"))
             .debug_selector(|| "translation-dialog-result".to_string())
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.input))
@@ -330,7 +331,7 @@ impl NyaTermApp {
                     div()
                         .px_2()
                         .py(px(2.))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .bg(rgb(palette.surface))
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))

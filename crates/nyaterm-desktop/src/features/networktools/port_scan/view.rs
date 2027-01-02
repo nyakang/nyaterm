@@ -5,6 +5,7 @@
 //! (group selection, preset editing, start/stop, save). Nothing here touches
 //! the network stack.
 
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 
 use gpui::{
@@ -932,7 +933,7 @@ impl Render for PortScanWindow {
                         .gap(px(4.0))
                         .px(px(6.0))
                         .py(px(2.0))
-                        .rounded(px(4.0))
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb_hex(palette.border))
                         .bg(rgb_hex(palette.surface))
@@ -984,7 +985,7 @@ impl Render for PortScanWindow {
                 .flex_col()
                 .gap(px(8.0))
                 .p(px(14.0))
-                .rounded(px(8.0))
+                .rounded(radius::CARD)
                 .border_1()
                 .border_color(rgb_hex(palette.border))
                 .bg(rgb_hex(palette.surface_elevated))
@@ -1137,7 +1138,7 @@ impl Render for PortScanWindow {
                     .flex_col()
                     .gap(px(8.0))
                     .p(px(14.0))
-                    .rounded(px(8.0))
+                    .rounded(radius::CARD)
                     .border_1()
                     .border_color(rgb_hex(palette.warning))
                     .bg(rgb_hex(palette.surface_elevated))

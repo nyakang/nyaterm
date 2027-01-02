@@ -9,6 +9,7 @@ use gpui::{AnyElement, IntoElement, SharedString, Window, div, prelude::*, px, r
 use nyaterm_core::session_import::SessionImportNoticeKind;
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 
 /// One `label count` pill inside a stat card.
 #[derive(Clone)]
@@ -94,7 +95,7 @@ fn stat_chip(palette: ThemePalette, chip: StatChip) -> AnyElement {
         .gap_1()
         .px(px(6.))
         .py(px(2.))
-        .rounded(px(4.))
+        .rounded(radius::SMALL)
         .bg(rgb(palette.surface_elevated))
         .child(
             div()
@@ -149,7 +150,7 @@ fn stat_card_shell(palette: ThemePalette, card: &StatCard, active: bool) -> gpui
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded(px(6.))
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(if active {
             palette.accent
@@ -286,7 +287,7 @@ fn stat_chip_interactive(
         .gap_1()
         .px(px(6.))
         .py(px(2.))
-        .rounded(px(4.))
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(if active {
             chip.tone

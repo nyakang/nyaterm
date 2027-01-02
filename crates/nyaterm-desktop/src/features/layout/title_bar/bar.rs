@@ -1,5 +1,6 @@
 use nyaterm_i18n::t;
 use nyaterm_ui::icons::{IconDef, resolve_connection_icon};
+use nyaterm_ui::visual::radius;
 
 use crate::window_chrome::WindowChrome;
 use gpui::{
@@ -122,7 +123,7 @@ impl NyaTermApp {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .text_color(rgb(palette.text_muted))
                                 .cursor_pointer()
                                 .hover(|this| {
@@ -198,7 +199,7 @@ impl NyaTermApp {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .text_color(rgb(palette.text_muted))
                                 .cursor_pointer()
                                 .hover(|this| {
@@ -312,13 +313,13 @@ impl NyaTermApp {
             .when(modern, |this| {
                 this.h(px(28.))
                     .px_1()
-                    .rounded(px(7.))
+                    .rounded(radius::CARD)
                     .border_1()
                     .border_color(rgba(palette.modern_card_border_rgba()))
                     .bg(pill_bg)
                     .hover(move |this| this.bg(pill_hover_bg))
             })
-            .when(!modern, |this| this.rounded_sm())
+            .when(!modern, |this| this.rounded(radius::SMALL))
             .text_xs()
             .text_color(rgb(palette.text_muted))
             .child(
@@ -384,7 +385,7 @@ impl NyaTermApp {
         match mode {
             HeaderStatusMode::Session => self.header_session_content(cx),
             HeaderStatusMode::DateTime => HeaderStatusContent::simple(
-                header_status_mode_icon(mode),
+                header_status_mode_icon(self.theme_palette(), mode),
                 format_header_datetime(local_now(), &self.settings.summary().language),
             ),
             HeaderStatusMode::Resources | HeaderStatusMode::Host => {
@@ -439,8 +440,9 @@ impl NyaTermApp {
             }
         }
         HeaderStatusContent::simple(
-            self.title_context_icon()
-                .unwrap_or_else(|| header_status_mode_icon(HeaderStatusMode::Session)),
+            self.title_context_icon().unwrap_or_else(|| {
+                header_status_mode_icon(self.theme_palette(), HeaderStatusMode::Session)
+            }),
             self.title_context_label(),
         )
     }
@@ -452,7 +454,7 @@ impl NyaTermApp {
     }
 
     fn gpu_header_content(&self) -> HeaderStatusContent {
-        let icon = header_status_mode_icon(HeaderStatusMode::Gpu);
+        let icon = header_status_mode_icon(self.theme_palette(), HeaderStatusMode::Gpu);
         let fallback = |label| HeaderStatusContent::simple(icon, label);
         if !self.header_status_has_host() {
             return fallback(t!("gpuMonitor.noSession").to_string());
@@ -487,7 +489,7 @@ impl NyaTermApp {
     }
 
     fn npu_header_content(&self) -> HeaderStatusContent {
-        let icon = header_status_mode_icon(HeaderStatusMode::Npu);
+        let icon = header_status_mode_icon(self.theme_palette(), HeaderStatusMode::Npu);
         let fallback = |label| HeaderStatusContent::simple(icon, label);
         if !self.header_status_has_host() {
             return fallback(t!("ascendNpuMonitor.noSession").to_string());
@@ -526,9 +528,10 @@ impl NyaTermApp {
     }
 
     fn remote_stats_header_content(&self, mode: HeaderStatusMode) -> HeaderStatusContent {
+        let palette = self.theme_palette();
         let fallback = || {
             HeaderStatusContent::simple(
-                header_status_mode_icon(mode),
+                header_status_mode_icon(self.theme_palette(), mode),
                 self.remote_stats_header_fallback(),
             )
         };
@@ -553,17 +556,17 @@ impl NyaTermApp {
                 label,
                 vec![
                     HeaderStatusPart {
-                        icon: IconDef::mono("icons/conn/server.svg", 0x38bdf8),
+                        icon: IconDef::mono("icons/conn/server.svg", palette.link),
                         text: hostname.to_string(),
                         text_color: None,
                     },
                     HeaderStatusPart {
-                        icon: IconDef::mono("icons/workspace.svg", 0xa78bfa),
+                        icon: IconDef::mono("icons/workspace.svg", palette.accent),
                         text: system,
                         text_color: None,
                     },
                     HeaderStatusPart {
-                        icon: IconDef::mono("icons/clock.svg", 0x34d399),
+                        icon: IconDef::mono("icons/clock.svg", palette.success),
                         text: uptime,
                         text_color: None,
                     },
@@ -602,22 +605,22 @@ impl NyaTermApp {
             label,
             vec![
                 HeaderStatusPart {
-                    icon: IconDef::mono("icons/resources.svg", 0x38bdf8),
+                    icon: IconDef::mono("icons/resources.svg", palette.link),
                     text: cpu_text,
-                    text_color: pressure_color(stats.cpu.usage),
+                    text_color: pressure_color(palette, stats.cpu.usage),
                 },
                 HeaderStatusPart {
-                    icon: IconDef::mono("icons/processes.svg", 0xa78bfa),
+                    icon: IconDef::mono("icons/processes.svg", palette.accent),
                     text: memory_text,
-                    text_color: pressure_color(memory_percent),
+                    text_color: pressure_color(palette, memory_percent),
                 },
                 HeaderStatusPart {
-                    icon: IconDef::mono("icons/fe/upload.svg", 0xf59e0b),
+                    icon: IconDef::mono("icons/fe/upload.svg", palette.warning),
                     text: tx_text,
                     text_color: None,
                 },
                 HeaderStatusPart {
-                    icon: IconDef::mono("icons/fe/download.svg", 0x34d399),
+                    icon: IconDef::mono("icons/fe/download.svg", palette.success),
                     text: rx_text,
                     text_color: None,
                 },
@@ -804,7 +807,10 @@ impl NyaTermApp {
 
     fn title_context_icon(&self) -> Option<IconDef> {
         if self.session.start_has_active_pending() {
-            return Some(IconDef::mono("icons/conn/connect.svg", 0x60a5fa));
+            return Some(IconDef::mono(
+                "icons/conn/connect.svg",
+                self.theme_palette().link,
+            ));
         }
         if self.session.start_has_active_failed() {
             let cancelled = self
@@ -816,7 +822,7 @@ impl NyaTermApp {
                 if cancelled {
                     self.theme_palette().text_muted
                 } else {
-                    0xf87171
+                    self.theme_palette().danger
                 },
             ));
         }
@@ -833,7 +839,10 @@ impl NyaTermApp {
             return Some(session_header_icon(session.kind, icon_key));
         }
         if self.session.start_has_pending() {
-            return Some(IconDef::mono("icons/conn/connect.svg", 0x60a5fa));
+            return Some(IconDef::mono(
+                "icons/conn/connect.svg",
+                self.theme_palette().link,
+            ));
         }
         if self.session.start_has_failed() || self.shell.last_connect_failure_name().is_some() {
             let only_cancelled = self.shell.last_connect_failure_name().is_none()
@@ -846,7 +855,7 @@ impl NyaTermApp {
                 if only_cancelled {
                     self.theme_palette().text_muted
                 } else {
-                    0xf87171
+                    self.theme_palette().danger
                 },
             ));
         }
@@ -878,14 +887,14 @@ fn session_header_icon(kind: SessionKind, icon_key: Option<&str>) -> IconDef {
     resolve_connection_icon(icon_key, session_kind_label(kind))
 }
 
-fn header_status_mode_icon(mode: HeaderStatusMode) -> IconDef {
+fn header_status_mode_icon(palette: nyaterm_ui::ThemePalette, mode: HeaderStatusMode) -> IconDef {
     match mode {
-        HeaderStatusMode::Session => IconDef::mono("icons/sessions.svg", 0x94a3b8),
-        HeaderStatusMode::Resources => IconDef::mono("icons/resources.svg", 0x38bdf8),
-        HeaderStatusMode::Host => IconDef::mono("icons/conn/server.svg", 0x38bdf8),
-        HeaderStatusMode::DateTime => IconDef::mono("icons/clock.svg", 0x34d399),
-        HeaderStatusMode::Gpu => IconDef::mono("icons/gpu.svg", 0x76b900),
-        HeaderStatusMode::Npu => IconDef::mono("icons/npu.svg", 0xe60012),
+        HeaderStatusMode::Session => IconDef::mono("icons/sessions.svg", palette.text_muted),
+        HeaderStatusMode::Resources => IconDef::mono("icons/resources.svg", palette.link),
+        HeaderStatusMode::Host => IconDef::mono("icons/conn/server.svg", palette.link),
+        HeaderStatusMode::DateTime => IconDef::mono("icons/clock.svg", palette.success),
+        HeaderStatusMode::Gpu => IconDef::mono("icons/gpu.svg", palette.success),
+        HeaderStatusMode::Npu => IconDef::mono("icons/npu.svg", palette.danger),
     }
 }
 
@@ -953,15 +962,27 @@ mod tests {
     #[test]
     fn status_modes_use_semantic_clock_and_accelerator_icons() {
         assert_eq!(
-            header_status_mode_icon(HeaderStatusMode::DateTime).path,
+            header_status_mode_icon(
+                nyaterm_ui::theme_palette("github-dark"),
+                HeaderStatusMode::DateTime
+            )
+            .path,
             "icons/clock.svg"
         );
         assert_eq!(
-            header_status_mode_icon(HeaderStatusMode::Gpu).path,
+            header_status_mode_icon(
+                nyaterm_ui::theme_palette("github-dark"),
+                HeaderStatusMode::Gpu
+            )
+            .path,
             "icons/gpu.svg"
         );
         assert_eq!(
-            header_status_mode_icon(HeaderStatusMode::Npu).path,
+            header_status_mode_icon(
+                nyaterm_ui::theme_palette("github-dark"),
+                HeaderStatusMode::Npu
+            )
+            .path,
             "icons/npu.svg"
         );
     }
@@ -1009,9 +1030,22 @@ mod tests {
 
     #[test]
     fn structured_status_formatting_matches_tauri_thresholds() {
-        assert_eq!(pressure_color(Some(74.9)), None);
-        assert_eq!(pressure_color(Some(75.)), Some(0xf59e0b));
-        assert_eq!(pressure_color(Some(90.)), Some(0xf87171));
+        let palette = nyaterm_ui::theme_palette("github-dark");
+        assert_eq!(pressure_color(palette, Some(74.9)), None);
+        assert_eq!(
+            pressure_color(palette, Some(75.)),
+            Some(palette.status_on(
+                nyaterm_ui::visual::StatusTone::Warning,
+                palette.modern_status_pill_surface()
+            ))
+        );
+        assert_eq!(
+            pressure_color(palette, Some(90.)),
+            Some(palette.status_on(
+                nyaterm_ui::visual::StatusTone::Danger,
+                palette.modern_status_pill_surface()
+            ))
+        );
         assert_eq!(percent_from_parts(1, 4), Some(25.));
         assert_eq!(percent_from_parts(1, 0), None);
         assert_eq!(format_memory_mb_compact(1536, 4096), "1.5GiB/4GiB");

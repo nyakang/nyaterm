@@ -47,7 +47,10 @@ fn transfer_variants_preserve_distinct_background_and_disabled_opacity() {
     assert!(enabled.style().background.is_none());
     assert_eq!(enabled.style().opacity, Some(1.0));
     assert_eq!(disabled.style().opacity, Some(0.45));
-    assert_eq!(active.style().background, Some(rgb(palette.hover).into()));
+    let style = palette.row_style();
+    assert_eq!(active.style().background, Some(rgb(style.selected).into()));
+    assert_ne!(style.selected, style.hover);
+    assert_ne!(style.hover_for(true), style.hover_for(false));
     assert_eq!(
         inactive.style().background,
         Some(rgb(palette.surface).into())

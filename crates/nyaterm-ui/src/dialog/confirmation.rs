@@ -1,5 +1,6 @@
 //! Structured confirmation content; callers own labels, targets and actions.
 
+use crate::visual::radius;
 use gpui::{
     App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
@@ -86,7 +87,7 @@ impl RenderOnce for ConfirmationBody {
                 .flex_col()
                 .gap(px(8.))
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(radius::CARD)
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.muted)

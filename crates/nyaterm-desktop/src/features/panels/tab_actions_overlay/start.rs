@@ -2,6 +2,7 @@ use gpui::{
     Context, IntoElement, KeyDownEvent, MouseButton, Window, div, prelude::*, px, rgb, rgba,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaScrollable, presentation::FittedMenuRows};
 
 use crate::features::NyaTermApp;
@@ -137,7 +138,7 @@ impl NyaTermApp {
                     .left(px(x))
                     .top(px(y))
                     .w(width)
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border(FittedMenuRows::BORDER)
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))

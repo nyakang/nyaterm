@@ -1,5 +1,6 @@
 use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
 use nyaterm_ui::icons::{CONNECTION_ICON_OPTIONS, resolve_connection_icon};
+use nyaterm_ui::visual::radius;
 mod credentials;
 mod groups;
 mod selectors;
@@ -916,10 +917,10 @@ impl NyaTermApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .cursor_pointer()
                     .bg(if selected {
-                        rgba((palette.primary << 8) | 0x26)
+                        rgb(palette.row_style().selected)
                     } else {
                         rgba(0x00000000)
                     })
@@ -929,7 +930,7 @@ impl NyaTermApp {
                     } else {
                         rgba(0x00000000)
                     })
-                    .hover(|this| this.bg(rgb(palette.hover)))
+                    .hover(move |this| this.bg(rgb(palette.row_style().hover_for(selected))))
                     .when(index == 6, |this| {
                         this.debug_selector(|| "connection-editor-icon-rightmost".to_string())
                     })
@@ -954,10 +955,10 @@ impl NyaTermApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .cursor_pointer()
                     .bg(if selected {
-                        rgba((palette.primary << 8) | 0x26)
+                        rgb(palette.row_style().selected)
                     } else {
                         rgba(0x00000000)
                     })
@@ -967,7 +968,7 @@ impl NyaTermApp {
                     } else {
                         rgba(0x00000000)
                     })
-                    .hover(|this| this.bg(rgb(palette.hover)))
+                    .hover(move |this| this.bg(rgb(palette.row_style().hover_for(selected))))
                     .when(index == 0, |this| {
                         this.debug_selector(|| "connection-editor-custom-icon-first".to_string())
                     })
@@ -1000,7 +1001,7 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(if icon_picker_open {
                 rgb(palette.primary)
@@ -1023,7 +1024,7 @@ impl NyaTermApp {
             // Seven 28 px icons plus gaps and a separate 16 px scrollbar track.
             .w(px(256.))
             .p_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))
@@ -1275,8 +1276,14 @@ impl NyaTermApp {
                 }
             }))
             .when(narrow, |this| this.px_4().py_4())
-            .when(!narrow, |this| this.px_6().py_5())
-            .child(section_body);
+            .when(!narrow, |this| this.px_3().py_2())
+            .child(if narrow {
+                section_body.into_any_element()
+            } else {
+                nyaterm_ui::presentation::forms::section(palette)
+                    .child(section_body)
+                    .into_any_element()
+            });
         let card = layout::connection_editor_frame(
             layout::ConnectionEditorFrame {
                 palette,
@@ -1379,7 +1386,7 @@ fn connection_description_field(
                 .flex_none()
                 .min_w_0()
                 .overflow_hidden()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(ordinary_input_shell_border_color(palette, focused))
                 .when(focused, |this| {

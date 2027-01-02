@@ -8,6 +8,7 @@ use nyaterm_files::{
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaScrollable;
 use nyaterm_ui::file_navigation::PathMetrics as TransferBrowserPathMetrics;
+use nyaterm_ui::visual::radius;
 
 use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -229,7 +230,7 @@ pub fn transfer_browser_path_menu_entries(
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_xs()
                 .text_color(rgb(palette.text))
                 .cursor_pointer()

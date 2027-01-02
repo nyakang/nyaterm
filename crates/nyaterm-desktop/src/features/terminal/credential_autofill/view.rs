@@ -14,6 +14,7 @@ use gpui::{
 use nyaterm_core::{CredentialPromptKind, truncate_preview};
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaScrollable;
+use nyaterm_ui::visual::radius;
 
 impl NyaTermApp {
     pub(in crate::features) fn credential_suggestions_overlay(
@@ -146,7 +147,7 @@ impl NyaTermApp {
                                             div()
                                                 .flex_none()
                                                 .px(px(4.))
-                                                .rounded(px(3.))
+                                                .rounded(radius::XS)
                                                 .bg(rgb(palette.hover))
                                                 .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
                                                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -179,7 +180,7 @@ impl NyaTermApp {
             .h(px(placement.height))
             .flex()
             .flex_col()
-            .rounded_lg()
+            .rounded(radius::CARD)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgba((palette.surface << 8) | 0xf2))
