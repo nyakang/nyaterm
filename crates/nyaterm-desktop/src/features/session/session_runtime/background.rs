@@ -18,6 +18,7 @@ use super::super::state::{
 use super::start::SshSessionConfigBuildContext;
 use super::{MultiplexSshStartRequest, PendingSessionStartRegistration};
 use crate::features::formatting::{session_kind_label, short_id};
+use crate::features::shell::session_tabs::SessionStripTabId;
 use crate::features::{
     NyaTermApp, runtime_jobs::SessionStartResult, runtime_jobs::SessionStartSuccess,
     runtime_jobs::submit_session_start_job, session::PendingSessionStart,
@@ -103,23 +104,24 @@ impl NyaTermApp {
                 .map(|index| index + 1)
         });
         let insert_index = options.insert_index.or(after_index).unwrap_or_else(|| {
-            // The default slot is the end of the session block, read off the
-            // visible strip. Counting sessions instead (the old formula) treats
-            // that count as a strip index, so a browser/editor/note tab that
-            // already sits in front of every session would be pushed right by
-            // the new tab (#1733). Start placeholders are skipped: they are not
-            // part of the formal order.
+            // Pending and failed attempts remain part of the visible session
+            // block. With no sessions or attempts, preserve existing page tabs
+            // by appending to the strip instead of using a session count.
             tabs.iter()
                 .rposition(|tab| {
-                    !tab.id.is_start()
-                        && WorkspaceTabId::from_layout_key(&tab.id.layout_key()).is_session()
+                    matches!(
+                        &tab.id,
+                        SessionStripTabId::Start(_)
+                            | SessionStripTabId::Workspace(WorkspaceTabId::Session(_))
+                    )
                 })
                 .map_or(tabs.len(), |index| index + 1)
         });
         let placement = self.session.start.allocate_tab_placement(insert_index);
-        if options.insert_index.is_none() && after_index.is_some() {
-            // Reserve a visible slot, including attempts and non-session tabs.
-            // Otherwise their formal indices can put the copy past its source.
+        if options.insert_index.is_none() {
+            // Default and relative slots use visible indices. Freeze the same
+            // coordinates for existing tabs, leaving a gap for this request,
+            // so completion order cannot move an attempt past a page tab.
             for (index, tab) in tabs.iter().enumerate() {
                 let index = index + usize::from(index >= insert_index);
                 self.set_session_strip_tab_position(tab, index);
