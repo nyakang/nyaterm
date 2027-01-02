@@ -21,6 +21,9 @@ __nyaterm_relay_refresh() {
             return 0
         fi
     fi
+    __nyaterm_relay_bind
+}
+__nyaterm_relay_bind() {
     [ -z "${__nyaterm_relay_bound:-}" ] || return 0
     __nyaterm_relay_bound=1
 # Scoped to this interactive shell. Never replace an existing alias or function.
@@ -95,6 +98,14 @@ fi
 
     return 0
 }
-preexec_functions+=(__nyaterm_relay_refresh)
+__nyaterm_relay_debug() {
+    __nyaterm_relay_refresh
+    __bp_preexec_invoke_exec "$1"
+}
+# The built-in Bash DEBUG hook refreshes before looking up history.
+if [ -z "${BASH_VERSION:-}" ] || [ -n "${bash_preexec_imported:-}" ]; then
+    preexec_functions+=(__nyaterm_relay_refresh)
+fi
 precmd_functions+=(__nyaterm_relay_refresh)
+if [ '@INITIAL@' = 1 ]; then __nyaterm_relay_bind; fi
 __nyaterm_relay_refresh

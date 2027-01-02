@@ -45,6 +45,7 @@ pub(super) struct PreparedSshShellIntegration {
     mode: ShellIntegrationMode,
     ready_marker: String,
     payload: String,
+    docker_relay: bool,
 }
 
 impl PreparedSshShellIntegration {
@@ -59,6 +60,7 @@ impl PreparedSshShellIntegration {
             mode,
             ready_marker: ready_marker.to_string(),
             payload,
+            docker_relay: false,
         }
     }
 
@@ -66,7 +68,7 @@ impl PreparedSshShellIntegration {
         self.payload.as_bytes().to_vec()
     }
 
-    pub(super) fn bind_docker_relay(&mut self, route: &str) {
+    pub(super) fn bind_docker_relay(&mut self, route: &str, initially_enabled: bool) {
         if !route.starts_with('/')
             || !route
                 .bytes()
@@ -74,20 +76,21 @@ impl PreparedSshShellIntegration {
         {
             return self.block_docker_pulls();
         }
-        self.append_docker_wrapper(route);
+        self.append_docker_wrapper(route, initially_enabled);
     }
 
     pub(super) fn block_docker_pulls(&mut self) {
         // An empty path denotes failed startup.
-        self.append_docker_wrapper("");
+        self.append_docker_wrapper("", true);
     }
 
-    fn append_docker_wrapper(&mut self, route: &str) {
+    fn append_docker_wrapper(&mut self, route: &str, initially_enabled: bool) {
         let wrapper = match self.shell {
             ShellKind::Bash | ShellKind::Zsh => include_str!("ssh_shell_integration/relay.sh"),
             ShellKind::Fish => include_str!("ssh_shell_integration/relay.fish"),
             _ => return,
         };
+        self.docker_relay = true;
         self.payload.push('\n');
         let helper = include_str!("ssh_shell_integration/relay_sudo.sh").replace("\r\n", "\n");
         let helper = if matches!(self.shell, ShellKind::Fish) {
@@ -98,15 +101,22 @@ impl PreparedSshShellIntegration {
         self.payload.push_str(
             &wrapper
                 .replace("\r\n", "\n")
+                .replace("@INITIAL@", if initially_enabled { "1" } else { "0" })
                 .replace("@ROUTE@", route)
                 .replace("@SUDO_HELPER@", &sh_single_quote(&helper)),
         );
     }
 
     pub(super) fn inline_script(&self) -> Vec<u8> {
-        wrap_shell_integration_payload(self.shell, self.mode, &self.ready_marker, &self.payload)
-            .expect("prepared shell integration uses a supported shell")
-            .into_bytes()
+        wrap_shell_integration_payload(
+            self.shell,
+            self.mode,
+            &self.ready_marker,
+            &self.payload,
+            self.docker_relay,
+        )
+        .expect("prepared shell integration uses a supported shell")
+        .into_bytes()
     }
 
     pub(super) fn uploaded_script(&self, remote_path: &str, remote_dir: &str) -> Vec<u8> {
@@ -121,9 +131,15 @@ impl PreparedSshShellIntegration {
                 unreachable!("prepared shell integration uses a supported shell")
             }
         };
-        wrap_shell_integration_payload(self.shell, self.mode, &self.ready_marker, &source)
-            .expect("prepared shell integration uses a supported shell")
-            .into_bytes()
+        wrap_shell_integration_payload(
+            self.shell,
+            self.mode,
+            &self.ready_marker,
+            &source,
+            self.docker_relay,
+        )
+        .expect("prepared shell integration uses a supported shell")
+        .into_bytes()
     }
 }
 
@@ -199,6 +215,7 @@ pub(super) struct SshShellIntegrationState {
     last_diagnostic_at: Option<Instant>,
     last_visible_byte: Option<u8>,
     pending_line_restore: bool,
+    pub(super) relay_unavailable: bool,
 }
 
 impl SshShellIntegrationState {
@@ -227,6 +244,7 @@ impl SshShellIntegrationState {
             last_diagnostic_at: None,
             last_visible_byte: None,
             pending_line_restore: false,
+            relay_unavailable: false,
         }
     }
 
@@ -288,6 +306,7 @@ impl SshShellIntegrationState {
             buffered_osc_bytes = flushed.len(),
             "shell integration timed out; releasing queued terminal input"
         );
+        self.relay_unavailable = true;
         self.force_normal();
         SshIntegrationOutput::default()
     }
@@ -351,6 +370,7 @@ impl SshShellIntegrationState {
                 let accepted_commands = result.accepted_commands;
                 let shell_identities = result.shell_identities;
                 if result.ready {
+                    self.relay_unavailable = self.stripper.relay_unavailable;
                     let visible = result.visible_after_ready;
                     // Ready releases the suppression; if the last visible
                     // byte left the cursor mid-line (e.g. a pre-injection
@@ -684,6 +704,7 @@ fn wrap_shell_integration_payload(
     mode: ShellIntegrationMode,
     ready_marker: &str,
     payload: &str,
+    docker_relay: bool,
 ) -> Option<String> {
     let ready = ready_printf(ready_marker);
     let install_arg = mode.install_arg();
@@ -709,8 +730,29 @@ fn wrap_shell_integration_payload(
     };
     let suffix = match shell {
         ShellKind::Bash => {
+            // Sourced files do not inherit DEBUG. Chain standard bash-preexec
+            // only here, at the interactive top level, preserving custom traps.
+            let chain = if docker_relay {
+                r#"if [ -n "${bash_preexec_imported:-}" ] && [ -z "${NYATERM_BASH_HOOKS_READY:-}" ]; then
+  case "$(trap -p DEBUG)" in
+    "trap -- '__bp_preexec_invoke_exec \"\$_\"' DEBUG") trap '__nyaterm_relay_debug "$_"' DEBUG ;;
+    *) __nyaterm_relay_unsupported=1 ;;
+  esac
+fi
+"#
+            } else {
+                ""
+            };
+            let install = if docker_relay {
+                let failed = ready.replace("\\007", ";relay-unavailable\\007");
+                format!(
+                    "if ! __nyaterm_install_prompt {install_arg} 2>/dev/null || [ -n \"${{__nyaterm_relay_unsupported:-}}\" ]; then printf '{failed}'; fi"
+                )
+            } else {
+                format!("__nyaterm_install_prompt {install_arg} 2>/dev/null || true")
+            };
             format!(
-                "\nif [ -n \"${{NYATERM_INJ_HISTORY_WAS_ENABLED:-}}\" ]; then set -o history; __nyaterm_prune_history; else unset NYATERM_PRUNE_HISTORY; fi; unset NYATERM_INJ_HISTORY_WAS_ENABLED; __nyaterm_install_prompt {install_arg} 2>/dev/null || true; printf '{ready}'\n"
+                "\n{chain}if [ -n \"${{NYATERM_INJ_HISTORY_WAS_ENABLED:-}}\" ]; then set -o history; __nyaterm_prune_history; else unset NYATERM_PRUNE_HISTORY; fi; unset NYATERM_INJ_HISTORY_WAS_ENABLED; {install}; printf '{ready}'\n"
             )
         }
         // The ready marker must be emitted before `fc -P`: a failed pop aborts the
@@ -1107,6 +1149,10 @@ __nya_bp_preexec_invoke_exec(){
   __nya_bp_last_argument="${1:-}"
   if (( __nya_bp_inside_preexec > 0 )); then return; fi
   local __nya_bp_inside_preexec=1
+  # Route admission must precede history capture, even with HISTSIZE=0.
+  if [ -n "${__nya_bp_preexec_interactive_mode:-}" ] && declare -F __nyaterm_relay_refresh >/dev/null; then
+    __nyaterm_relay_refresh
+  fi
   [ -t 1 ] || return
   [ -z "${COMP_LINE:-}" ] || return
   [ -z "${READLINE_LINE+x}" ] || return
@@ -1545,6 +1591,7 @@ pub(super) struct OscStripper {
     buf: Vec<u8>,
     ready_inner: Vec<u8>,
     legacy_ready_inner: Option<Vec<u8>>,
+    relay_unavailable: bool,
 }
 
 impl OscStripper {
@@ -1552,6 +1599,7 @@ impl OscStripper {
         Self {
             buf: Vec::new(),
             ready_inner: marker_inner(ready_marker).into_bytes(),
+            relay_unavailable: false,
             legacy_ready_inner: legacy_ready_marker.map(|marker| marker_inner(marker).into_bytes()),
         }
     }
@@ -1637,6 +1685,9 @@ impl OscStripper {
             } else if self.is_current_ready_marker(inner) {
                 ready = true;
                 after_ready = true;
+            } else if inner.strip_suffix(b";relay-unavailable") == Some(self.ready_inner.as_slice())
+            {
+                self.relay_unavailable = true;
             } else if inner.starts_with(READY_MARKER_PREFIX.as_bytes())
                 || inner.starts_with(LEGACY_READY_MARKER_PREFIX.as_bytes())
             {
@@ -2038,9 +2089,60 @@ __nyaterm_relay_refresh
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn docker_relay_uploaded_bash_chains_standard_preexec_and_reports_custom_traps() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = build_ssh_ready_marker("external-preexec");
+        let mut integration =
+            super::prepare_shell_integration(ShellKind::Bash, &marker, ShellIntegrationMode::Full)
+                .unwrap();
+        integration.bind_docker_relay("/tmp/nyaterm-route-test/route", false);
+        let script =
+            String::from_utf8(integration.uploaded_script("./payload", "./upload")).unwrap();
+        for (trap, unavailable) in [(r#"__bp_preexec_invoke_exec "$_""#, false), (":", true)] {
+            let payload = String::from_utf8(integration.upload_payload())
+                .unwrap()
+                .replace("/tmp/nyaterm-route-test/route", "./route");
+            std::fs::write(dir.path().join("payload"), payload).unwrap();
+            std::fs::write(dir.path().join("route"), "off\n").unwrap();
+            let commands = format!(
+                r#"bash_preexec_imported=defined
+declare -a precmd_functions preexec_functions
+__bp_preexec_invoke_exec() {{ :; }}
+trap '{trap}' DEBUG
+{script}
+echo pending > route
+PATH=/nonexistent docker pull alpine
+"#
+            );
+            let output = match std::process::Command::new("bash")
+                .args(["--noprofile", "--norc", "-c", &commands])
+                .current_dir(dir.path())
+                .env_clear()
+                .output()
+            {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+                result => result.unwrap(),
+            };
+            let mut stripper = super::OscStripper::new(&marker, None);
+            assert!(stripper.push(&output.stdout).ready);
+            assert_eq!(stripper.relay_unavailable, unavailable);
+            if !unavailable {
+                assert!(
+                    String::from_utf8_lossy(&output.stderr)
+                        .contains("NyaTerm: Docker Relay unavailable"),
+                    "{output:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn docker_relay_exec_rechecks_arguments_and_route() {
         let mut endpoint = crate::DockerShellEndpoint {
+            initially_enabled: true,
+            status: tokio::sync::watch::channel(crate::session_notice::DockerRelayStatus::Ready).1,
             route: "/tmp/nyaterm-route-abc123/route".into(),
             lease: std::sync::Arc::new(()),
         };
@@ -2070,13 +2172,13 @@ __nyaterm_relay_refresh
                 super::prepare_shell_integration(shell, &marker, ShellIntegrationMode::Full)
                     .unwrap();
             let original = integration.upload_payload();
-            integration.bind_docker_relay("/tmp/unsafe'path");
+            integration.bind_docker_relay("/tmp/unsafe'path", false);
             let blocked = String::from_utf8(integration.upload_payload()).unwrap();
             assert!(blocked.contains("NyaTerm: Docker Relay unavailable"));
             assert!(!blocked.contains("unsafe'path"));
             assert!(!blocked.contains("@ROUTE@"));
             integration.payload = String::from_utf8(original).unwrap();
-            integration.bind_docker_relay("/tmp/nyaterm-route-test/route");
+            integration.bind_docker_relay("/tmp/nyaterm-route-test/route", false);
             let payload = String::from_utf8(integration.upload_payload()).unwrap();
             assert!(!payload.contains("mkdir -m 700 -- /tmp/nyaterm-route-test"));
             assert!(payload.contains("/tmp/nyaterm-route-test/route"));

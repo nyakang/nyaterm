@@ -2,7 +2,7 @@
 use crate::X11ForwardingConfig;
 use crate::session::ManagedSession;
 use crate::session_event_queue::SessionEventQueue;
-use crate::session_notice::SessionNotice;
+use crate::session_notice::{DockerRelayStatus, SessionNotice};
 use crate::ssh_connection::{PrimarySessionClaim, SharedSshHandle};
 use crate::ssh_connection::{
     SshClientHandler, effective_agent_forwarding_config,
@@ -593,7 +593,7 @@ pub(crate) async fn run_open_ssh_shell_session(
         x11_multiplex_registration,
         local_notice,
         early_output,
-        docker_endpoint: _docker_endpoint,
+        docker_endpoint,
         prepared_shell_integration,
         ready_marker,
         legacy_ready_marker,
@@ -606,6 +606,10 @@ pub(crate) async fn run_open_ssh_shell_session(
             context: command_context,
         })
         .await;
+    let mut docker_endpoint = docker_endpoint;
+    let mut relay_status = docker_endpoint
+        .as_ref()
+        .map(|endpoint| endpoint.status.clone());
     let handle = Arc::new(handle);
     let (mut channel_rx, channel) = channel.split();
     let channel = Arc::new(channel);
@@ -677,6 +681,26 @@ pub(crate) async fn run_open_ssh_shell_session(
                 pending_output = None;
             }
             _ = &mut cancellation => break,
+            status = async {
+                let receiver = relay_status.as_mut().expect("guarded relay status");
+                receiver.changed().await.ok()?;
+                let value = *receiver.borrow_and_update();
+                Some(value)
+            }, if relay_status.is_some() && shell_integration.is_normal() => {
+                if let Some(mut value) = status {
+                    if shell_integration.relay_unavailable {
+                        drop(docker_endpoint.take());
+                        relay_status = None;
+                        value = DockerRelayStatus::IntegrationFailed;
+                    }
+                    event_queue.push_async(SessionEvent::Notice {
+                        session_id: session_id.clone(),
+                        notice: SessionNotice::DockerRelay(value),
+                    }).await;
+                } else {
+                    relay_status = None;
+                }
+            }
             _ = &mut post_login_timer, if post_login_armed && pending_send.is_none() => {
                 post_login_armed = false;
                 let bytes = post_login.take_bytes();
@@ -1350,6 +1374,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
         }
         None => None,
     };
+    let mut local_notice = local_notice;
     let docker_endpoint = if let (Some(factory), Some(integration)) = (
         config.docker_relay.clone(),
         prepared_shell_integration.as_mut(),
@@ -1363,17 +1388,29 @@ pub(crate) async fn open_ssh_shell_from_pending(
         let ssh = multiplex.clone();
         match tokio::task::spawn_blocking(move || (factory.attach)(snapshot, ssh)).await {
             Ok(Ok(Some(endpoint))) => {
-                integration.bind_docker_relay(&endpoint.route);
+                integration.bind_docker_relay(&endpoint.route, endpoint.initially_enabled);
                 Some(endpoint)
             }
             Ok(Ok(None)) => None,
             Ok(Err(_)) | Err(_) => {
                 tracing::warn!("Docker Relay unavailable, blocking managed pulls for this shell");
+                local_notice.get_or_insert(SessionNotice::DockerRelay(
+                    DockerRelayStatus::IntegrationFailed,
+                ));
                 integration.block_docker_pulls();
                 None
             }
         }
     } else {
+        if config
+            .docker_relay
+            .as_ref()
+            .is_some_and(|binding| (binding.enabled)())
+        {
+            local_notice.get_or_insert(SessionNotice::DockerRelay(
+                DockerRelayStatus::IntegrationFailed,
+            ));
+        }
         None
     };
     tracing::debug!(

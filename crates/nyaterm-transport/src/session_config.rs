@@ -376,6 +376,8 @@ impl Default for SftpSettings {
 /// A fresh endpoint is acquired for each supported interactive shell.
 /// The owner is kept by the worker, never by saved/restart configuration.
 pub struct DockerShellEndpoint {
+    pub initially_enabled: bool,
+    pub status: tokio::sync::watch::Receiver<crate::session_notice::DockerRelayStatus>,
     pub route: String,
     pub lease: std::sync::Arc<dyn Send + Sync>,
 }

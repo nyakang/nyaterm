@@ -20,6 +20,9 @@ function __nyaterm_relay_refresh --on-event fish_preexec --on-event fish_prompt
             return 0
         end
     end
+    __nyaterm_relay_bind
+end
+function __nyaterm_relay_bind
     set -q __nyaterm_relay_bound; and return 0
     set -g __nyaterm_relay_bound 1
 if not functions -q docker; and not abbr -q docker
@@ -113,5 +116,8 @@ if not functions -q sudo; and not abbr -q sudo
 end
 
     return 0
+end
+if test '@INITIAL@' = 1
+    __nyaterm_relay_bind
 end
 __nyaterm_relay_refresh

@@ -81,7 +81,10 @@ fn prepare(
     mut config: SshSessionConfig,
     ssh: Option<SshMultiplexHandle>,
     command: &str,
+    timeout: Duration,
 ) -> Result<RelayExec> {
+    use nyaterm_transport::session_notice::DockerRelayStatus as Status;
+    let started = Instant::now();
     let binding = config
         .docker_relay
         .take()
@@ -94,6 +97,17 @@ fn prepare(
     ssh.ensure_matches_config(&config)?;
     let endpoint =
         (binding.attach)(config, Some(ssh.clone()))?.ok_or_else(|| anyhow!(UNAVAILABLE))?;
+    ensure!(endpoint.initially_enabled, UNAVAILABLE);
+    let mut status = endpoint.status.clone();
+    ssh.block_on(async move {
+        let ready = tokio::time::timeout(
+            timeout.saturating_sub(started.elapsed()),
+            status.wait_for(|value| !matches!(value, Status::Starting | Status::Pending)),
+        )
+        .await??;
+        ensure!(*ready == Status::Ready, UNAVAILABLE);
+        Ok(())
+    })?;
     ensure!((binding.enabled)(), UNAVAILABLE);
     Ok(RelayExec {
         command: endpoint.automation_command(command)?,
@@ -113,7 +127,8 @@ pub(super) fn run(
     match plan(command, &config).map_err(|msg| anyhow!(msg))? {
         Plan::Native(cmd) => SshProcessService::new(config).run_command(cmd, timeout),
         Plan::Relay => {
-            let job = prepare(config.clone(), ssh, command).map_err(|_| anyhow!(UNAVAILABLE))?;
+            let job =
+                prepare(config.clone(), ssh, command, timeout).map_err(|_| anyhow!(UNAVAILABLE))?;
             let remaining = timeout.saturating_sub(start.elapsed());
             ensure!(!remaining.is_zero(), "Docker Relay setup timed out");
             ensure!(!cancel.is_cancelled(), "Command was cancelled.");
@@ -222,7 +237,8 @@ pub(super) async fn stream(
                 return;
             }
             let snapshot = config.clone();
-            let setup = tokio::task::spawn_blocking(move || prepare(snapshot, ssh, &command));
+            let setup =
+                tokio::task::spawn_blocking(move || prepare(snapshot, ssh, &command, timeout));
             let job = tokio::select! {
                 biased;
                 _=events.closed()=>return,
