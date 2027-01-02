@@ -371,6 +371,7 @@ impl NyaTermApp {
                         .to_string(),
                     })
             });
+        let modern = self.workspace_modern_chrome();
         div()
             .w(px(176.))
             .h_full()
@@ -378,7 +379,11 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .border_r_1()
-            .border_color(rgb(palette.border))
+            .border_color(if modern {
+                gpui::rgba(palette.divider_border_rgba())
+            } else {
+                rgb(palette.border).into()
+            })
             .when_some(all_categories, |sidebar, row| {
                 sidebar.child(div().flex_shrink_0().p(px(6.)).pb(px(0.)).child(row))
             })

@@ -327,7 +327,11 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                         .h(px(chrome.metrics.panel_header_height()))
                         .px_1()
                         .border_b_1()
-                        .border_color(rgb(palette.border))
+                        .border_color(if chrome.modern {
+                            gpui::rgba(palette.divider_border_rgba())
+                        } else {
+                            rgb(palette.border).into()
+                        })
                         .bg(section_header)
                         .flex()
                         .items_center()

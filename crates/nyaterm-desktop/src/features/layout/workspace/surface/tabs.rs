@@ -80,6 +80,7 @@ impl NyaTermApp {
             .relative();
         self.style_workspace_strip_tab(
             tab,
+            tab_number.saturating_sub(1),
             active,
             self.shell_surface_color(palette.hover),
             self.shell_surface_color(palette.bg),
@@ -258,6 +259,7 @@ impl NyaTermApp {
             .relative();
         self.style_workspace_strip_tab(
             tab,
+            tab_number.saturating_sub(1),
             active,
             rgba((accent << 8) | 0x24),
             rgba((accent << 8) | 0x12),
@@ -584,7 +586,7 @@ impl NyaTermApp {
             .gap(px(6.))
             .relative();
         let tab = self
-            .style_workspace_strip_tab(tab, is_active, active_bg, inactive_bg)
+            .style_workspace_strip_tab(tab, tab_index, is_active, active_bg, inactive_bg)
             .when(send_preview, |el| {
                 el.child(
                     div()
@@ -842,7 +844,7 @@ impl NyaTermApp {
             .w_full()
             .flex()
             .when(modern && !integrated_tabs, |this| {
-                this.items_end().gap(px(2.)).pt(px(2.))
+                this.items_end().gap(px(2.))
             })
             .when(modern && integrated_tabs, |this| {
                 this.items_center().gap(px(2.)).px(px(2.))

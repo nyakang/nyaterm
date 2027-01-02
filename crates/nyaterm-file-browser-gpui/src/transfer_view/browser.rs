@@ -305,7 +305,7 @@ pub fn footer(
         .flex_none()
         .px_2()
         .border_t_1()
-        .border_color(rgb(palette.border))
+        .border_color(rgba(palette.divider_border_rgba()))
         .bg(transparent_surface)
         .flex()
         .items_center()

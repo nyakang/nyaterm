@@ -23,6 +23,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::features) struct TransferChrome {
     pub metrics: nyaterm_ui::sizing::UiMetrics,
+    pub modern: bool,
     pub palette: ThemePalette,
     pub transparent_surface: Rgba,
     pub transparent_section_header: Rgba,

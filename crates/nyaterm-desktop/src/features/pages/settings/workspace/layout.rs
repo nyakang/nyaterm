@@ -335,8 +335,8 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                                     .child(
                                         div()
                                             .w(px(16.))
-                                            .h(px(5.))
-                                            .rounded_t(px(2.))
+                                            .h(px(6.))
+                                            .rounded_tr(px(2.))
                                             .bg(rgb(palette.bg)),
                                     ),
                             )

@@ -307,10 +307,17 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn terminal_content_insets(&self) -> TerminalViewportInsets {
-        if self.settings.summary().terminal_show_workspace_padding
-            && !self.settings.summary().terminal_show_line_numbers
-            && !self.settings.summary().terminal_show_timestamps
-        {
+        let has_gutter = self.settings.summary().terminal_show_line_numbers
+            || self.settings.summary().terminal_show_timestamps;
+        if self.workspace_modern_chrome() {
+            let left = if has_gutter { 4. } else { 8. };
+            TerminalViewportInsets {
+                left,
+                right: 0.,
+                top: 6.,
+                bottom: 0.,
+            }
+        } else if self.settings.summary().terminal_show_workspace_padding && !has_gutter {
             // Tauri applies workspace padding as `pl-2`; it does not add a
             // default margin or vertical padding around the terminal grid.
             TerminalViewportInsets {

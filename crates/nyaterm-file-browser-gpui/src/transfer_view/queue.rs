@@ -209,6 +209,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
     let TransferQueuePresentation {
         palette,
         metrics,
+        modern,
         surface,
         section_header,
         has_running,
@@ -220,6 +221,89 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
         focus,
         scroll,
     } = presentation;
+    let queue_actions = Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(queue_action_button(
+                palette,
+                metrics,
+                "transfer-pause-all",
+                "icons/transfer/pause.svg",
+                t!("fileTransfer.pauseAll"),
+                has_running,
+                cx.listener(|panel, _, _, cx| {
+                    panel.dispatch_queue(TransferQueueAction::PauseAll, None, cx)
+                }),
+            ))
+            .child(queue_action_button(
+                palette,
+                metrics,
+                "transfer-resume-all",
+                "icons/transfer/play.svg",
+                t!("fileTransfer.resumeAll"),
+                has_paused,
+                cx.listener(|panel, _, _, cx| {
+                    panel.dispatch_queue(TransferQueueAction::ResumeAll, None, cx)
+                }),
+            ))
+            .child(queue_action_button(
+                palette,
+                metrics,
+                "transfer-cancel-all",
+                "icons/transfer/stop.svg",
+                t!("fileTransfer.cancelAll"),
+                has_active,
+                cx.listener(|panel, _, _, cx| {
+                    panel.dispatch_queue(TransferQueueAction::CancelAll, None, cx)
+                }),
+            ))
+            .child(queue_action_button(
+                palette,
+                metrics,
+                "transfer-clear-completed",
+                "icons/transfer/playlist-remove.svg",
+                t!("fileTransfer.clearCompleted"),
+                has_completed,
+                cx.listener(|panel, _, _, cx| {
+                    panel.dispatch_queue(TransferQueueAction::ClearCompleted, None, cx)
+                }),
+            ))
+            .child(queue_action_button(
+                palette,
+                metrics,
+                "transfer-clear-stopped",
+                "icons/transfer/clear-all.svg",
+                t!("fileTransfer.clearAll"),
+                has_stopped,
+                cx.listener(|panel, _, _, cx| {
+                    panel.dispatch_queue(TransferQueueAction::ClearStopped, None, cx)
+                }),
+            ))
+            .into_any_element(),
+    );
+    let header = if modern {
+        nyaterm_ui::presentation::panel_header_with_meta_modern(
+            t!("panel.fileTransfer").into(),
+            None,
+            palette,
+            section_header,
+            queue_actions,
+            metrics,
+        )
+        .into_any_element()
+    } else {
+        panel_header_with_actions_with_metrics(
+            t!("panel.fileTransfer"),
+            "",
+            palette,
+            section_header,
+            queue_actions,
+            metrics,
+        )
+        .into_any_element()
+    };
     div()
         .id(SharedString::from("transfer-queue-panel"))
         .size_full()
@@ -234,75 +318,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
         .on_key_down(cx.listener(|panel, event: &KeyDownEvent, window, cx| {
             panel.dispatch_queue(TransferQueueAction::KeyDown(event), Some(window), cx)
         }))
-        .child(panel_header_with_actions_with_metrics(
-            t!("panel.fileTransfer"),
-            "",
-            palette,
-            section_header,
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(queue_action_button(
-                        palette,
-                        metrics,
-                        "transfer-pause-all",
-                        "icons/transfer/pause.svg",
-                        t!("fileTransfer.pauseAll"),
-                        has_running,
-                        cx.listener(|panel, _, _, cx| {
-                            panel.dispatch_queue(TransferQueueAction::PauseAll, None, cx)
-                        }),
-                    ))
-                    .child(queue_action_button(
-                        palette,
-                        metrics,
-                        "transfer-resume-all",
-                        "icons/transfer/play.svg",
-                        t!("fileTransfer.resumeAll"),
-                        has_paused,
-                        cx.listener(|panel, _, _, cx| {
-                            panel.dispatch_queue(TransferQueueAction::ResumeAll, None, cx)
-                        }),
-                    ))
-                    .child(queue_action_button(
-                        palette,
-                        metrics,
-                        "transfer-cancel-all",
-                        "icons/transfer/stop.svg",
-                        t!("fileTransfer.cancelAll"),
-                        has_active,
-                        cx.listener(|panel, _, _, cx| {
-                            panel.dispatch_queue(TransferQueueAction::CancelAll, None, cx)
-                        }),
-                    ))
-                    .child(queue_action_button(
-                        palette,
-                        metrics,
-                        "transfer-clear-completed",
-                        "icons/transfer/playlist-remove.svg",
-                        t!("fileTransfer.clearCompleted"),
-                        has_completed,
-                        cx.listener(|panel, _, _, cx| {
-                            panel.dispatch_queue(TransferQueueAction::ClearCompleted, None, cx)
-                        }),
-                    ))
-                    .child(queue_action_button(
-                        palette,
-                        metrics,
-                        "transfer-clear-stopped",
-                        "icons/transfer/clear-all.svg",
-                        t!("fileTransfer.clearAll"),
-                        has_stopped,
-                        cx.listener(|panel, _, _, cx| {
-                            panel.dispatch_queue(TransferQueueAction::ClearStopped, None, cx)
-                        }),
-                    ))
-                    .into_any_element(),
-            ),
-            metrics,
-        ))
+        .child(header)
         .child(
             div()
                 .id(SharedString::from("transfer-queue-scroll"))
@@ -319,7 +335,11 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                 .h(px(26.))
                 .px_2()
                 .border_t_1()
-                .border_color(rgb(palette.border))
+                .border_color(if modern {
+                    gpui::rgba(palette.divider_border_rgba())
+                } else {
+                    rgb(palette.border).into()
+                })
                 .bg(surface)
                 .flex()
                 .items_center()

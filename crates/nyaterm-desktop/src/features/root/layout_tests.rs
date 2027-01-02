@@ -206,10 +206,13 @@ fn modern_layout_renders_separate_connected_tabs_and_restores_after_focus() {
         .debug_bounds("session-tab-local")
         .expect("modern connected tab");
     let title_height = app.read_with(cx, |app, _| px(app.workspace_title_bar_height()));
-    assert!(
-        tab.origin.y >= title_height,
-        "modern defaults to separate title bar and card-top tabs"
+    let expected_tab_height = app.read_with(cx, |app, _| px(app.workspace_tab_height()));
+    assert_eq!(
+        tab.origin.y,
+        title_height + px(1.),
+        "modern connected tab must sit flush inside the 1px card border without a grey gap"
     );
+    assert_eq!(tab.size.height, expected_tab_height);
     assert!(app.read_with(cx, |app, _| app.workspace_modern_chrome()));
 
     app.update(cx, |app, cx| app.toggle_workspace_focus(cx));

@@ -15,6 +15,7 @@ impl NyaTermApp {
         QuickCommandPanelProps {
             view_mode: self.commands.quick_view_mode(),
             metrics: self.effective_ui_metrics(),
+            modern: self.workspace_modern_chrome(),
             drop_target: self
                 .commands
                 .quick_drop_target()

@@ -107,6 +107,7 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
             nyaterm_file_browser_gpui::transfer_view::models::TransferQueuePresentation {
                 palette,
                 metrics: chrome.metrics,
+                modern: chrome.modern,
                 surface: chrome.transparent_surface,
                 section_header: chrome.transparent_section_header,
                 has_running,

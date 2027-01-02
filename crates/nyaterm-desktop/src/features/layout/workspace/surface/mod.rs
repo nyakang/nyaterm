@@ -22,11 +22,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn workspace_tab_item_height(&self) -> f32 {
-        if self.workspace_modern_chrome() && !self.workspace_title_tabs_integrated() {
-            (self.workspace_tab_height() - 2.).max(24.)
-        } else {
-            self.workspace_tab_height()
-        }
+        self.workspace_tab_height()
     }
 
     /// Shared container framing for all strip tabs so session, editor, note,
@@ -35,6 +31,7 @@ impl NyaTermApp {
     pub(in crate::features) fn style_workspace_strip_tab(
         &self,
         tab: gpui::Stateful<gpui::Div>,
+        index: usize,
         active: bool,
         active_bg: gpui::Rgba,
         inactive_bg: gpui::Rgba,
@@ -52,12 +49,16 @@ impl NyaTermApp {
                     })
                     .when(!active, |this| this.bg(inactive_bg))
             } else if active {
+                // Full strip height with zero top gap; the first tab lets the
+                // outer rounded card clip its top-left corner without leaking strip grey.
                 tab.h(px(self.workspace_tab_item_height()))
-                    .rounded_t(px(6.))
+                    .when(index > 0, |this| this.rounded_tl(px(6.)))
+                    .rounded_tr(px(6.))
                     .bg(active_bg)
             } else {
-                tab.h(px((self.workspace_tab_item_height() - 2.).max(22.)))
-                    .mb(px(2.))
+                tab.h(px((self.workspace_tab_item_height() - 6.).max(22.)))
+                    .my(px(3.))
+                    .when(index == 0, |this| this.ml(px(3.)))
                     .rounded(px(6.))
                     .bg(inactive_bg)
             }

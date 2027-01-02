@@ -47,6 +47,7 @@ pub type QuickCommandHandler = Rc<dyn Fn(QuickCommandAction, Option<&mut Window>
 pub struct QuickCommandPanelProps {
     pub view_mode: QuickCommandViewMode,
     pub metrics: nyaterm_ui::sizing::UiMetrics,
+    pub modern: bool,
     pub drop_target: Option<QuickCommandDropTarget>,
     pub handler: QuickCommandHandler,
 }
@@ -202,6 +203,7 @@ impl QuickCommandPanelProps {
             let command_preview = quick_command_single_line(&command.command);
             let command_item = match view_mode {
                 QuickCommandViewMode::Tile => {
+                    let modern = self.modern;
                     let trigger = div()
                         .id(SharedString::from(format!(
                             "quick-command-tile-{command_id}"
@@ -214,15 +216,30 @@ impl QuickCommandPanelProps {
                         .max_w_full()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgba((palette.border << 8) | 0x59))
-                        .bg(rgba((palette.surface_elevated << 8) | 0x33))
+                        .border_color(rgba(if modern {
+                            (palette.border << 8) | 0x2a
+                        } else {
+                            (palette.border << 8) | 0x59
+                        }))
+                        .bg(rgba(if modern {
+                            (palette.surface_elevated << 8) | 0x48
+                        } else {
+                            (palette.surface_elevated << 8) | 0x33
+                        }))
                         .px_2()
                         .py(px(4.))
                         .flex()
                         .items_center()
                         .gap(px(6.))
                         .cursor_pointer()
-                        .hover(move |this| this.bg(rgba((palette.surface_elevated << 8) | 0x80)))
+                        .hover(move |this| {
+                            let this = this.bg(rgba((palette.surface_elevated << 8) | 0x8c));
+                            if modern {
+                                this.border_color(rgba((palette.border << 8) | 0x66))
+                            } else {
+                                this
+                            }
+                        })
                         .on_click(self.click(
                             move |_| QuickCommandAction::Run(run_command_id.clone()),
                             false,

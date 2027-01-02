@@ -79,6 +79,7 @@ impl NyaTermApp {
         let tab = self
             .style_workspace_strip_tab(
                 tab,
+                index,
                 selected,
                 self.shell_surface_color(palette.bg),
                 rgba(0x00000000),
@@ -313,6 +314,7 @@ impl NyaTermApp {
         let tab = self
             .style_workspace_strip_tab(
                 tab,
+                index,
                 selected,
                 self.shell_surface_color(palette.bg),
                 rgba(0x00000000),
@@ -539,6 +541,7 @@ impl NyaTermApp {
         let tab = self
             .style_workspace_strip_tab(
                 tab,
+                index,
                 selected,
                 self.shell_surface_color(palette.bg),
                 rgba(0x00000000),
@@ -689,6 +692,7 @@ impl NyaTermApp {
         let tab = self
             .style_workspace_strip_tab(
                 tab,
+                index,
                 selected,
                 self.shell_surface_color(palette.bg),
                 rgba(0x00000000),

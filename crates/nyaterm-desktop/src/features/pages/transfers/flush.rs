@@ -43,11 +43,22 @@ impl NyaTermApp {
                 }
             }
         };
+        let modern = self.workspace_modern_chrome();
+        let panel_surface = if modern {
+            palette.modern_island_surface()
+        } else {
+            palette.surface
+        };
         TransferChrome {
             metrics: self.effective_ui_metrics(),
-            transparent_surface: self.shell_transparent_color(palette.surface),
-            transparent_section_header: self.shell_transparent_color(palette.section_header),
-            surface: self.shell_surface_color(palette.surface),
+            modern,
+            transparent_surface: self.shell_transparent_color(panel_surface),
+            transparent_section_header: self.shell_transparent_color(if modern {
+                panel_surface
+            } else {
+                palette.section_header
+            }),
+            surface: self.shell_surface_color(panel_surface),
             panel_width,
             ui_font_size: self.settings.summary().ui_font_size.clamp(12, 24) as f32,
             palette,

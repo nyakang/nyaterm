@@ -169,6 +169,7 @@ impl NyaTermApp {
             .relative();
         self.style_workspace_strip_tab(
             tab,
+            index,
             selected,
             self.shell_surface_color(if self.workspace_modern_chrome() {
                 palette.bg

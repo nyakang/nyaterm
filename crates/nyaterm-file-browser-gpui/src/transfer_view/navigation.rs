@@ -502,7 +502,7 @@ pub fn path_bar<H: BrowserViewHost>(
         .text_size(px(metrics.font_size))
         .line_height(px(metrics.line_height))
         .border_b_1()
-        .border_color(rgb(palette.border))
+        .border_color(gpui::rgba(palette.divider_border_rgba()))
         .bg(transparent_surface)
         .px_2()
         .py(px(2.))

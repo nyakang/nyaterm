@@ -427,6 +427,7 @@ impl NyaTermApp {
         self.defer_ai_panel_snapshot_flush(cx);
         self.defer_transfer_panel_snapshot_flush(cx);
         self.request_settings_panel_refresh(cx);
+        self.resize_all_known_terminal_surfaces();
         self.sync_terminal_frame_snapshot_priority();
         cx.notify();
     }

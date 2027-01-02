@@ -217,9 +217,13 @@ impl ThemePalette {
         if self.is_high_contrast() {
             self.surface
         } else if self.is_dark() {
-            self.surface
+            blend_rgb(self.modern_island_surface(), self.bg, 0.42)
         } else {
-            blend_rgb(self.surface, self.bg, 0.35)
+            blend_rgb(
+                self.modern_shell_canvas(),
+                self.modern_island_surface(),
+                0.45,
+            )
         }
     }
 
