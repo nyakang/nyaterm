@@ -157,7 +157,26 @@ impl SettingsPanel {
             settings_preference_section_with_action(
                 palette,
                 Some(t!("settings.syncSelectionTitle")),
-                Some(t!("settings.syncSelectionDescription")),
+                Some(
+                    if cloud.selection.enabled(CloudSyncCategory::Connections)
+                        && [
+                            CloudSyncCategory::Credentials,
+                            CloudSyncCategory::SshKeys,
+                            CloudSyncCategory::Totp,
+                        ]
+                        .into_iter()
+                        .any(|kind| !cloud.selection.enabled(kind))
+                    {
+                        format!(
+                            "{} {}",
+                            t!("settings.syncSelectionDescription"),
+                            t!("settings.syncCredentialHint")
+                        )
+                        .into()
+                    } else {
+                        t!("settings.syncSelectionDescription")
+                    },
+                ),
                 Some(count_badge),
                 grid,
             )

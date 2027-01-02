@@ -93,7 +93,7 @@ impl NyaTermApp {
             perf,
         );
 
-        let key = ConnectionListKey::new(
+        let mut key = ConnectionListKey::new(
             self.connection_state.list_rows_key(),
             self.connection_state.list_selection(),
             self.connection_state
@@ -114,6 +114,10 @@ impl NyaTermApp {
                 .clone(),
         );
 
+        key.dependency_revisions = (
+            self.security.catalog_generation(),
+            self.tunnel_state.proxy_revision,
+        );
         let panel = self.connection_panel.clone();
         if panel.read(cx).snapshot_key() == Some(&key)
             && panel
@@ -146,6 +150,13 @@ impl NyaTermApp {
             && self.connection_state.active_group_editor_draft().is_none();
 
         ConnectionListSnapshot {
+            warnings: connections
+                .iter()
+                .filter_map(|c| {
+                    self.connection_dependency_warning(c)
+                        .map(|message| (c.id.clone(), message))
+                })
+                .collect(),
             tree_nodes: nyaterm_core::connection_tree::catalog(
                 self.connection_state.groups(),
                 connections,

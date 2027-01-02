@@ -620,6 +620,14 @@ pub struct CloudSyncResult {
     pub outcome: CloudSyncOutcome,
 }
 
+impl CloudSyncResult {
+    pub fn partially_applied(&self) -> bool {
+        self.backup
+            .as_ref()
+            .is_some_and(|info| info.needs_setup > 0 || info.deferred_fields > 0)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloudSyncOutcome {
     UpToDate,
@@ -630,6 +638,9 @@ pub enum CloudSyncOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudSyncBackupInfo {
+    /// Snapshot imports can complete with unresolved device dependencies.
+    pub needs_setup: usize,
+    pub deferred_fields: usize,
     pub database_path: PathBuf,
     pub safety_backup_path: Option<PathBuf>,
 }

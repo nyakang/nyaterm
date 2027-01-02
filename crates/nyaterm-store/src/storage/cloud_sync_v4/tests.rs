@@ -2327,3 +2327,94 @@ fn local_password_binding_defers_authentication_changes_but_applies_other_fields
     assert_eq!(saved.name, "Renamed");
     assert_eq!(saved.auth.unwrap().mode, "password");
 }
+
+#[test]
+fn first_preferences_enable_category_review_without_authorizing_secrets_or_changing_existing_settings()
+ {
+    use nyaterm_core::sync_schema::selection::CloudSyncCategory;
+    let dir = TestTempDir::new("nyaterm-new-sync-preferences");
+    let store = ConnectionStore::open(dir.path()).unwrap();
+    let settings = store
+        .save_cloud_sync_preferences(Default::default())
+        .unwrap();
+    assert_ne!(settings.selection, Default::default());
+    for category in CloudSyncCategory::ALL {
+        assert_eq!(
+            settings.selection.enabled(category),
+            category.default_enabled()
+        );
+    }
+    assert!(!settings.selection.scope().secrets);
+    let legacy_dir = TestTempDir::new("nyaterm-old-sync-preferences");
+    let legacy = ConnectionStore::open(legacy_dir.path()).unwrap();
+    legacy.save_cloud_sync_settings(Default::default()).unwrap();
+    assert_eq!(
+        legacy
+            .save_cloud_sync_preferences(Default::default())
+            .unwrap()
+            .selection,
+        Default::default()
+    );
+}
+
+#[test]
+fn snapshot_restores_excluded_dependencies_without_removing_their_ids() {
+    use nyaterm_core::sync_schema::dependencies::MissingDependency;
+    let a = TestTempDir::new("nyaterm-snapshot-references-source");
+    let b = TestTempDir::new("nyaterm-snapshot-references-target");
+    let source = ConnectionStore::open(a.path()).unwrap();
+    let target = ConnectionStore::open(b.path()).unwrap();
+    for (id, auth, network) in [
+        (
+            "otp",
+            json!({"mode":"password","otp_id":"token"}),
+            json!(null),
+        ),
+        (
+            "account",
+            json!({"mode":"password","account_id":"saved"}),
+            json!(null),
+        ),
+        ("jump", json!(null), json!({"proxy_jump_id":"missing"})),
+        ("proxy", json!(null), json!({"proxy_id":"route"})),
+    ] {
+        let c=serde_json::from_value(json!({"id":id,"type":"ssh","name":id,"host":"example.test","username":"u","port":22,"auth":auth,"network":network})).unwrap();
+        source.save_connection(&c).unwrap();
+    }
+    let snapshot = source.build_fixed_sync_snapshot("source", "test").unwrap();
+    target
+        .apply_fixed_sync_snapshot(&snapshot, "password")
+        .unwrap();
+    enable(&target);
+    let inspection = target
+        .inspect_v4_application(&prepared(&target).plan)
+        .unwrap();
+    assert!(inspection.deferred.is_empty());
+    let reasons = inspection
+        .needs_setup
+        .iter()
+        .map(|entry| entry.reason)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        reasons,
+        [
+            MissingDependency::Otp,
+            MissingDependency::Account,
+            MissingDependency::Proxy,
+            MissingDependency::Jump
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert_eq!(
+        target
+            .get_connection("jump")
+            .unwrap()
+            .unwrap()
+            .network
+            .unwrap()
+            .proxy_jump_id
+            .as_deref(),
+        Some("missing")
+    );
+}

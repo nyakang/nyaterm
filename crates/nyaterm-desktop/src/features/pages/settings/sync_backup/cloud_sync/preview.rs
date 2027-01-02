@@ -23,6 +23,15 @@ impl SettingsPanel {
                 match &request.command {
                     PreviewCommand::Run => app.run_cloud_sync_v3_preview(cx),
                     PreviewCommand::Cancel => app.cancel_manual_preview(cx),
+                    PreviewCommand::Restore => app.restore_cloud_sync_preview(cx),
+                    PreviewCommand::Manage => {
+                        let panel = app.settings_panel.clone();
+                        cx.defer(move |cx| {
+                            panel.update(cx, |panel, cx| {
+                                panel.reveal_sync_section("settings.syncSelectionTitle", cx)
+                            })
+                        });
+                    }
                     PreviewCommand::Apply => app.apply_cloud_sync_v3_preview(cx),
                     PreviewCommand::Resolve(decisions) => {
                         app.resolve_cloud_sync_v3_preview_batch(decisions.clone(), cx)
@@ -71,6 +80,22 @@ impl SettingsPanel {
         summary: &crate::features::sync::V4PreviewSummary,
     ) -> SyncPreviewView {
         SyncPreviewView {
+            can_restore: summary.can_restore,
+            needs_setup: {
+                let mut rows = summary
+                    .needs_setup
+                    .iter()
+                    .map(|issue| {
+                        format!(
+                            "{} · {}",
+                            nyaterm_i18n::t!(issue.reason.label_key()),
+                            issue.name
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                rows.sort();
+                rows
+            },
             resources: summary.resources,
             local_edits: summary.local_edits,
             categories: summary
@@ -88,6 +113,15 @@ impl SettingsPanel {
                 .collect(),
             browser_upgrade: summary.browser_upgrade,
             migration: summary.migration,
+            deferred_resources: summary
+                .deferred_resources
+                .iter()
+                .map(|(category, name)| {
+                    let label = super::selection::label(*category);
+                    name.as_ref()
+                        .map_or_else(|| label.to_string(), |name| format!("{label} · {name}"))
+                })
+                .collect(),
             deferred: summary.deferred.clone(),
             conflicts: summary
                 .conflicts

@@ -18,6 +18,7 @@ use nyaterm_transport::tunnel_batch::{
 
 pub(in crate::features) struct TunnelFeatureState {
     catalog: TunnelCatalogState,
+    pub(in crate::features) proxy_revision: u64,
     manager: Arc<SshTunnelManager>,
     tx: UnboundedSender<TunnelEvent>,
     /// Taken once by `NyaTermApp::start_tunnel_event_drain`, which owns
@@ -90,6 +91,7 @@ impl TunnelFeatureState {
         let (tx, rx) = unbounded();
         Self {
             catalog,
+            proxy_revision: 0,
             manager: Arc::new(SshTunnelManager::new()),
             tx,
             rx: Some(rx),
@@ -168,6 +170,7 @@ impl TunnelFeatureState {
         proxies: Vec<ProxyConfig>,
         proxy_groups: Vec<ProxyGroup>,
     ) {
+        self.proxy_revision = self.proxy_revision.wrapping_add(1);
         self.catalog = TunnelCatalogState::new(tunnels, tunnel_groups, proxies, proxy_groups);
     }
 
@@ -356,6 +359,7 @@ impl TunnelFeatureState {
     }
 
     pub(in crate::features) fn commit_proxies(&mut self, proxies: Vec<ProxyConfig>) {
+        self.proxy_revision = self.proxy_revision.wrapping_add(1);
         self.catalog.proxies = proxies;
     }
 
@@ -381,6 +385,7 @@ impl TunnelFeatureState {
         removal: ProxyGroupRemoval,
     ) -> Vec<String> {
         self.catalog.proxy_groups = removal.groups;
+        self.proxy_revision = self.proxy_revision.wrapping_add(1);
         self.catalog.proxies = removal.proxies;
         removal.deleted_proxy_ids
     }

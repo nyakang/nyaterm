@@ -14,7 +14,10 @@ enum JobResult {
     Applied(cloud_sync_v4::SyncReport),
 }
 
-enum PreviewDecision {
+enum ManualSyncAction {
+    Check,
+    Merge,
+    Restore,
     Conflicts(Vec<(usize, usize)>),
 }
 
@@ -162,7 +165,11 @@ impl NyaTermApp {
             return;
         }
         if let Some(summary) = self.cloud_sync.v4_summary() {
-            if !summary.conflicts.is_empty() {
+            if !summary.conflicts.is_empty()
+                || summary.can_restore
+                || !summary.needs_setup.is_empty()
+                || !summary.deferred.is_empty()
+            {
                 self.open_manual_sync(cx);
             }
             return;
@@ -178,10 +185,19 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn run_cloud_sync_v3_preview(&mut self, cx: &mut Context<Self>) {
-        self.run_cloud_sync_v3_job(false, None, cx);
+        self.run_cloud_sync_v3_job(ManualSyncAction::Check, cx);
     }
     pub(in crate::features) fn apply_cloud_sync_v3_preview(&mut self, cx: &mut Context<Self>) {
-        self.run_cloud_sync_v3_job(true, None, cx);
+        self.run_cloud_sync_v3_job(ManualSyncAction::Merge, cx);
+    }
+    pub(in crate::features) fn restore_cloud_sync_preview(&mut self, cx: &mut Context<Self>) {
+        if self
+            .cloud_sync
+            .v4_summary()
+            .is_some_and(|summary| summary.can_restore)
+        {
+            self.run_cloud_sync_v3_job(ManualSyncAction::Restore, cx);
+        }
     }
     /// Applies every staged conflict decision in one background job.
     pub(in crate::features) fn resolve_cloud_sync_v3_preview_batch(
@@ -189,15 +205,13 @@ impl NyaTermApp {
         decisions: Vec<(usize, usize)>,
         cx: &mut Context<Self>,
     ) {
-        self.run_cloud_sync_v3_job(false, Some(PreviewDecision::Conflicts(decisions)), cx);
+        self.run_cloud_sync_v3_job(ManualSyncAction::Conflicts(decisions), cx);
     }
 
-    fn run_cloud_sync_v3_job(
-        &mut self,
-        apply: bool,
-        resolution: Option<PreviewDecision>,
-        cx: &mut Context<Self>,
-    ) {
+    fn run_cloud_sync_v3_job(&mut self, action: ManualSyncAction, cx: &mut Context<Self>) {
+        let apply = matches!(action, ManualSyncAction::Merge | ManualSyncAction::Restore);
+        let restore = matches!(action, ManualSyncAction::Restore);
+        let reviewed = !matches!(action, ManualSyncAction::Check);
         let started_at = std::time::Instant::now();
         if self.block_cloud_sync_for_settings_draft(cx) {
             return;
@@ -217,12 +231,12 @@ impl NyaTermApp {
             || self.cloud_sync.settings().selection.is_empty()
             || !self.cloud_sync_form_enabled()
             || super::super::cloud_sync_validation_key(self.cloud_sync.settings()).is_some()
-            || ((apply || resolution.is_some()) && !self.cloud_sync.has_preview())
+            || (reviewed && !self.cloud_sync.has_preview())
             || !self.begin_cloud_sync_snapshot_job(cx)
         {
             return;
         }
-        let previous = if apply || resolution.is_some() {
+        let previous = if reviewed {
             self.cloud_sync.take_v4_preview()
         } else {
             None
@@ -259,25 +273,22 @@ impl NyaTermApp {
                 super::jobs::load_cloud_sync_options(&store, &runtime, &settings, &state)?;
             let result = if apply {
                 let preview = previous.ok_or(CloudSyncError::LocalChangedDuringSync)?;
-                cloud_sync_v4::apply_and_publish(
+                cloud_sync_v4::apply_reviewed(
                     &store,
                     &settings,
                     &options,
                     preview,
                     &worker_control,
+                    restore,
                 )
                 .map(JobResult::Applied)?
-            } else if let Some(decision) = resolution {
+            } else if let ManualSyncAction::Conflicts(decisions) = action {
                 let mut preview = previous.ok_or(CloudSyncError::LocalChangedDuringSync)?;
-                match decision {
-                    PreviewDecision::Conflicts(decisions) => {
-                        preview.resolve_batch(
-                            &store,
-                            options.master_password.expose_secret(),
-                            &decisions,
-                        )?;
-                    }
-                }
+                preview.resolve_batch(
+                    &store,
+                    options.master_password.expose_secret(),
+                    &decisions,
+                )?;
                 JobResult::Preview(Box::new(preview))
             } else {
                 let preview =
@@ -338,9 +349,15 @@ impl NyaTermApp {
                         this.queue_cloud_sync_history_refresh(Some(entry), cx);
                     }
                     Ok((JobResult::Preview(preview), state)) => {
+                        let message = if preview.summary().can_restore {
+                            t!("settings.syncRestoreHint")
+                        } else if preview.summary().conflicts.is_empty() {
+                            t!("settings.syncReview")
+                        } else {
+                            t!("settings.syncV3PreviewReady")
+                        };
                         this.cloud_sync.set_v4_preview(*preview);
-                        this.cloud_sync
-                            .finish_check(state, t!("settings.syncV3PreviewReady").to_string());
+                        this.cloud_sync.finish_check(state, message.to_string());
                     }
                     Ok((JobResult::Applied(report), state)) => {
                         this.cloud_sync.finish_report(state, &report);

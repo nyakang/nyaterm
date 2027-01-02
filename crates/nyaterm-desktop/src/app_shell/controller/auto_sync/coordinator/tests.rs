@@ -200,6 +200,8 @@ fn a_v4_publication_records_history_once_and_a_noop_pass_does_not() {
     let report = |verified, published| {
         Ok(AutoSyncResult::V4(
             SyncReport {
+                restored: false,
+                needs_setup: 0,
                 conflicts: 0,
                 deferred: Vec::new(),
                 kept: Vec::new(),
@@ -254,6 +256,8 @@ fn a_v4_publication_records_history_once_and_a_noop_pass_does_not() {
 fn verified_deferred_fields_are_attention_not_success_and_repeated_notices_are_deduplicated() {
     let mut sync = AutoSyncCoordinator::new(0);
     let report = crate::features::sync::V4SyncReport {
+        restored: false,
+        needs_setup: 0,
         conflicts: 0,
         deferred: vec!["connection / fixture / endpoint".into()],
         kept: Vec::new(),
@@ -266,7 +270,7 @@ fn verified_deferred_fields_are_attention_not_success_and_repeated_notices_are_d
         sync.history_entry(AutoSyncTrigger::Periodic, &result)
             .unwrap()
             .status,
-        "conflict"
+        "partial"
     );
     assert!(
         sync.history_entry(AutoSyncTrigger::Periodic, &result)

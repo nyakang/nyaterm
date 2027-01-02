@@ -667,3 +667,72 @@ fn manual_check_requires_an_acknowledged_publication_even_without_local_apply_ch
     std::fs::rename(&extensions, remote.path().join("offline")).unwrap();
     assert!(!check().up_to_date());
 }
+
+#[test]
+fn first_restore_is_read_only_until_a_real_local_edit() {
+    let a = TestConfigDir::new("nyaterm-selected-restore-source");
+    let b = TestConfigDir::new("nyaterm-selected-restore-target");
+    let remote = TestConfigDir::new("nyaterm-selected-restore-remote");
+    let (source, mut settings, oa) = setup(&a, &remote);
+    let (runtime, target, _, ob) = setup_runtime(&b, &remote);
+    let server = crate::http::cloud_sync::CloudStorageFixture::storage();
+    settings.provider = "s3".into();
+    settings.s3 = server.s3();
+    for category in CloudSyncCategory::ALL {
+        settings.selection.set(category, category.default_enabled());
+    }
+    for store in [&source, &target] {
+        let settings = settings.clone();
+        store
+            .request_fn(StoreDomain::CloudSync, move |s| {
+                s.save_cloud_sync_settings(settings)
+            })
+            .unwrap();
+    }
+    source.request_fn(StoreDomain::CloudSync, |s| {
+        s.save_connection(&serde_json::from_value(json!({"id":"host","type":"ssh","name":"Server","username":"a","host":"example.test","port":22}))?)
+    }).unwrap();
+    sync(&source, &settings, &oa);
+    let control = Default::default();
+    server.requests.lock().unwrap().clear();
+    let check = || preview(&target, &settings, &ob, &control).unwrap();
+    let incoming = check();
+    assert!(
+        incoming.summary().can_restore,
+        "local edits {}",
+        incoming.summary().local_edits
+    );
+    let signature = incoming.signature.clone();
+    let result = super::apply_reviewed(&target, &settings, &ob, incoming, &control, true).unwrap();
+    assert!(result.restored && !result.published);
+    runtime.close_blocking().unwrap();
+    drop(target);
+    let target = blocking_test_store(b.path());
+    let check = || preview(&target, &settings, &ob, &control).unwrap();
+    assert_eq!(check().signature, signature);
+    assert!(check().up_to_date());
+    assert!(
+        !apply_and_publish(&target, &settings, &ob, check(), &control)
+            .unwrap()
+            .published
+    );
+    assert_eq!(check().signature, signature);
+    assert!(!server.requests.lock().unwrap().is_empty());
+    for request in server.requests.lock().unwrap().iter() {
+        assert!(
+            matches!(request.method.as_str(), "GET" | "HEAD"),
+            "unexpected {}",
+            request.method
+        );
+    }
+    target
+        .request_fn(StoreDomain::CloudSync, |s| {
+            let mut c = s.get_connection("host")?.unwrap();
+            c.name = "Edited".into();
+            s.save_connection(&c)
+        })
+        .unwrap();
+    assert!(!check().up_to_date());
+    sync(&target, &settings, &ob);
+    assert_ne!(check().signature, signature);
+}

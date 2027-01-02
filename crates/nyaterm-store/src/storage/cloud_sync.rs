@@ -59,6 +59,23 @@ impl ConnectionStore {
         self.decrypt_cloud_sync_settings(&mut settings)?;
         Ok(settings)
     }
+    /// New UI configurations opt into per-category sync. Never reinterpret a
+    /// persisted legacy selection, including one saved by an earlier version.
+    pub fn save_cloud_sync_preferences(
+        &self,
+        mut next: CloudSyncSettings,
+    ) -> Result<CloudSyncSettings, StorageError> {
+        if next.protocol_version == 3
+            && next.selection == Default::default()
+            && self.load_cloud_sync_settings_value()?.is_none()
+        {
+            use nyaterm_core::sync_schema::selection::CloudSyncCategory;
+            for category in CloudSyncCategory::ALL {
+                next.selection.set(category, category.default_enabled());
+            }
+        }
+        self.save_cloud_sync_settings(next)
+    }
     pub fn save_cloud_sync_settings(
         &self,
         next: CloudSyncSettings,

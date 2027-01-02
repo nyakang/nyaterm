@@ -84,7 +84,7 @@ impl ConnectionStore {
         config_dir: &Path,
         snapshot: &RawPortableSnapshot,
         snapshot_password: &str,
-    ) -> Result<Option<PathBuf>, StorageError> {
+    ) -> Result<nyaterm_core::CloudSyncBackupInfo, StorageError> {
         let mut current = self.build_raw_portable_snapshot(
             PortableSnapshotKind::Backup,
             "cloud-sync-safety-backup",
@@ -102,8 +102,14 @@ impl ConnectionStore {
             &bytes,
         )?;
 
-        self.apply_fixed_sync_snapshot(snapshot, snapshot_password)?;
-        Ok(Some(safety_backup_path))
+        let (needs_setup, deferred_fields) =
+            self.apply_fixed_sync_snapshot(snapshot, snapshot_password)?;
+        Ok(nyaterm_core::CloudSyncBackupInfo {
+            database_path: self.db_path().to_path_buf(),
+            safety_backup_path: Some(safety_backup_path),
+            needs_setup,
+            deferred_fields,
+        })
     }
 
     pub fn export_config_database(

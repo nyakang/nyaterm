@@ -1144,6 +1144,14 @@ impl NyaTermApp {
                     .text_color(rgb(palette.text))
                     .child(editor.section.label()),
             )
+            .when_some(
+                editor
+                    .id
+                    .as_deref()
+                    .and_then(|id| self.connection_state.connection_by_id(id))
+                    .and_then(|c| self.connection_dependency_warning(c)),
+                |this, warning| this.child(div().text_color(rgb(palette.warning)).child(warning)),
+            )
             .when(editor.section == ConnectionEditorSection::Basic, |this| {
                 this.child(
                     div()

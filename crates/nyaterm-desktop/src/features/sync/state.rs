@@ -91,6 +91,7 @@ pub(in crate::features) enum SyncHistoryFilter {
     Success,
     Failed,
     Conflict,
+    Partial,
 }
 
 impl SyncHistoryFilter {
@@ -99,6 +100,7 @@ impl SyncHistoryFilter {
             Self::All => true,
             Self::Success => entry.status == "success",
             Self::Failed => entry.status == "failed",
+            Self::Partial => entry.status == "partial",
             Self::Conflict => entry.status == "conflict",
         }
     }
@@ -108,6 +110,18 @@ const HISTORY_PAGE_SIZE: usize = 20;
 
 // Keep the existing tie order and pin the displayed entry for copy actions.
 fn ordered_history(mut entries: Vec<CloudSyncHistoryEntry>) -> Arc<[CloudSyncHistoryEntry]> {
+    for entry in &mut entries {
+        if entry.status == "conflict"
+            && entry
+                .message
+                .strip_prefix("Cloud synchronization verified with 0 conflicts and ")
+                .and_then(|text| text.strip_suffix(" unapplied fields"))
+                .and_then(|n| n.parse::<usize>().ok())
+                .is_some_and(|n| n > 0)
+        {
+            entry.status = "partial".into();
+        }
+    }
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.timestamp_ms));
     entries.into()
 }
@@ -247,6 +261,7 @@ impl CloudSyncFeatureState {
             SyncHistoryFilter::Success,
             SyncHistoryFilter::Failed,
             SyncHistoryFilter::Conflict,
+            SyncHistoryFilter::Partial,
         ];
         let index = filters
             .iter()
@@ -410,7 +425,7 @@ impl CloudSyncFeatureState {
         self.complete_job(state, report.status_message());
         if !report.verified {
             self.live_state = CloudSyncLiveState::Unpublished;
-        } else if report.conflicts > 0 || !report.deferred.is_empty() {
+        } else if report.conflicts > 0 || report.needs_setup > 0 || !report.deferred.is_empty() {
             self.live_state = CloudSyncLiveState::Attention;
         }
     }
@@ -600,6 +615,18 @@ impl CloudSyncFeatureState {
     pub(super) fn cancel_job_for_shutdown(&mut self) {
         self.live_state = CloudSyncLiveState::Idle;
         self.status.clear();
+    }
+
+    pub(super) fn finish_snapshot(
+        &mut self,
+        result: nyaterm_core::CloudSyncResult,
+        message: String,
+    ) {
+        let partial = result.partially_applied();
+        self.complete_job(result.state, message);
+        if partial {
+            self.live_state = CloudSyncLiveState::Attention;
+        }
     }
 
     pub(super) fn complete_job(&mut self, state: CloudSyncState, status: String) {
@@ -986,6 +1013,30 @@ mod tests {
 
     use super::{CloudSyncFeatureState, CloudSyncLiveState, SyncHistoryFilter};
     use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
+
+    #[test]
+    fn only_old_zero_conflict_reports_move_to_partial_history() {
+        for (message, status) in [
+            (
+                "Cloud synchronization verified with 0 conflicts and 389 unapplied fields",
+                "partial",
+            ),
+            (
+                "Cloud synchronization verified with 2 conflicts and 3 unapplied fields",
+                "conflict",
+            ),
+            ("another diagnostic", "conflict"),
+        ] {
+            let entry = CloudSyncHistoryEntry::sync("conflict", "manual_sync", None, None, message);
+            let rows = super::ordered_history(vec![entry]);
+            assert_eq!(rows[0].status, status);
+            assert_eq!(rows[0].message, message);
+            assert_eq!(
+                SyncHistoryFilter::Partial.matches(&rows[0]),
+                status == "partial"
+            );
+        }
+    }
 
     #[test]
     fn draft_validation_uses_replacements_without_changing_live_provider_status() {

@@ -55,6 +55,7 @@ pub struct ConnectionChrome {
 /// boundaries rather than trusting this.
 #[derive(Clone, Debug)]
 pub struct ConnectionListKey {
+    pub dependency_revisions: (u64, u64),
     rename: Option<(gpui::EntityId, bool)>,
     toolbar_layout: nyaterm_core::models::settings::action_layout::ActionLayout,
     rows: ConnectionListRowsKey,
@@ -96,6 +97,7 @@ impl ConnectionListKey {
         chrome: ConnectionChrome,
     ) -> Self {
         Self {
+            dependency_revisions: (0, 0),
             rename: None,
             toolbar_layout: Default::default(),
             rows,
@@ -124,6 +126,7 @@ impl PartialEq for ConnectionListKey {
         // contents changing costs one redundant rebuild, which is the safe direction
         // to be wrong in.
         Arc::ptr_eq(&self.selection, &other.selection)
+            && self.dependency_revisions == other.dependency_revisions
             && self.rename == other.rename
             && self.toolbar_layout == other.toolbar_layout
             && self.rows == other.rows
@@ -149,6 +152,7 @@ pub struct ConnectionRenameField {
 /// *from*. Prebuilding rows here would materialise the whole catalog in order to
 /// draw the twenty rows actually on screen.
 pub struct ConnectionListSnapshot {
+    pub warnings: HashMap<String, String>,
     pub custom_icons: Arc<HashMap<String, Arc<gpui::RenderImage>>>,
     pub key: ConnectionListKey,
     pub chrome: ConnectionChrome,

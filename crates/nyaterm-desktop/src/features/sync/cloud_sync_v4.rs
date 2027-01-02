@@ -38,6 +38,12 @@ pub(super) struct Preview {
 
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::features) struct PreviewSummary {
+    pub can_restore: bool,
+    pub deferred_resources: Vec<(
+        nyaterm_core::sync_schema::selection::CloudSyncCategory,
+        Option<String>,
+    )>,
+    pub needs_setup: Vec<nyaterm_sync::application::DependencyIssue>,
     pub resources: usize,
     pub local_edits: usize,
     pub migration: bool,
@@ -97,6 +103,7 @@ impl Preview {
     pub(super) fn up_to_date(&self) -> bool {
         self.unchanged()
             && self.apply.plan.conflicts.is_empty()
+            && self.presentation.needs_setup.is_empty()
             && self.presentation.deferred.is_empty()
     }
 
@@ -105,9 +112,25 @@ impl Preview {
         self.presentation.clone()
     }
 
-    fn compute_summary(&self, deferred: &[SyncFieldId]) -> PreviewSummary {
+    fn compute_summary(
+        &self,
+        application: &nyaterm_sync::application::SyncApplication,
+    ) -> PreviewSummary {
         let replica = SyncReplica::load(&self.apply.plan.replica, Uuid::new_v4());
         PreviewSummary {
+            can_restore: self.migration
+                && self.apply.local.replica.is_none()
+                && self.apply.local.pending.is_none()
+                && self.apply.plan.expected_local.values.is_empty()
+                && self.resource_count > 0
+                && self.apply.plan.conflicts.is_empty()
+                && !self.resolved,
+            deferred_resources: super::preview_summary::deferred_resources(
+                &application.deferred,
+                &self.apply.plan.expected_local.values,
+                &self.apply.plan.effective,
+            ),
+            needs_setup: application.needs_setup.clone(),
             resources: self.resource_count,
             migration: self.migration,
             browser_upgrade: self.browser_upgrade,
@@ -119,8 +142,8 @@ impl Preview {
             categories: super::preview_summary::categories(
                 &Default::default(),
                 &self.apply.plan.expected_local.values,
-                &self.apply.plan.effective,
-                deferred,
+                &application.effective,
+                &application.deferred,
                 &self.apply.plan.conflicts,
             ),
             conflicts: self
@@ -250,8 +273,8 @@ impl Preview {
             .map_err(|_| invalid())?;
         self.apply.plan.conflicts = replica.conflicts().map_err(|_| invalid())?;
         self.apply.plan.replica = replica.snapshot();
-        self.refresh_summary(store, password)?;
         self.resolved = true;
+        self.refresh_summary(store, password)?;
         Ok(resolved)
     }
 
@@ -284,13 +307,16 @@ impl Preview {
                 )
             })
             .collect();
-        self.presentation = self.compute_summary(&application.deferred);
+        self.presentation = self.compute_summary(&application);
+
         Ok(())
     }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SyncReport {
+    pub restored: bool,
+    pub needs_setup: usize,
     pub conflicts: usize,
     pub deferred: Vec<String>,
     /// Records whose remote address change was not adopted because a password
@@ -304,20 +330,24 @@ pub(crate) struct SyncReport {
 }
 
 impl SyncReport {
-    /// The single user-visible sentence for a finished apply. Deferred fields
-    /// are named instead of only counted: the count alone leaves the user with
-    /// nothing to repair, which is how a permanently deferred field looks
-    /// indistinguishable from a healthy sync.
+    /// Keep raw field identifiers in the expandable preview only.
     pub(crate) fn status_message(&self) -> String {
-        let mut message = if self.verified && (self.conflicts > 0 || !self.deferred.is_empty()) {
+        let mut message = if self.verified
+            && self.conflicts == 0
+            && (self.needs_setup > 0 || !self.deferred.is_empty())
+        {
+            t!("settings.syncPartial").to_string()
+        } else if self.verified && self.conflicts > 0 {
             t!(
                 "settings.syncV4NeedsAttention",
                 conflicts = self.conflicts,
                 deferred = self.deferred.len()
             )
             .to_string()
+        } else if self.restored {
+            t!("settings.syncRestoreDone").to_string()
         } else if self.verified {
-            t!("settings.syncV3Verified", count = self.conflicts).to_string()
+            t!("settings.syncUpToDate").to_string()
         } else {
             t!(
                 "settings.syncV3Pending",
@@ -325,17 +355,16 @@ impl SyncReport {
             )
             .to_string()
         };
+        if self.needs_setup > 0 {
+            message.push_str(&format!(
+                " · {}",
+                t!("settings.syncNeedsSetup", count = self.needs_setup)
+            ));
+        }
         if !self.deferred.is_empty() {
             message.push_str(&format!(
                 " · {}",
                 t!("settings.syncV3Deferred", count = self.deferred.len())
-            ));
-            message.push_str(&format!(
-                " {}",
-                t!(
-                    "settings.syncV3DeferredFields",
-                    fields = summarize_fields(&self.deferred, STATUS_FIELD_LIMIT)
-                )
             ));
         }
         if !self.kept.is_empty() {
@@ -359,36 +388,58 @@ impl SyncReport {
         provider: Option<String>,
         duration_ms: Option<u64>,
     ) -> nyaterm_core::CloudSyncHistoryEntry {
-        let (status, message) =
-            if self.verified && (self.conflicts > 0 || !self.deferred.is_empty()) {
-                (
-                    "conflict",
-                    format!(
-                        "Cloud synchronization verified with {} conflicts and {} unapplied fields",
-                        self.conflicts,
-                        self.deferred.len()
-                    ),
-                )
-            } else if self.verified {
-                (
-                    "success",
-                    if self.published {
-                        "Cloud synchronization applied and verified".to_string()
-                    } else {
-                        "Cloud synchronization is already up to date".to_string()
-                    },
-                )
+        let (status, message) = if self.verified
+            && self.conflicts == 0
+            && (self.needs_setup > 0 || !self.deferred.is_empty())
+        {
+            (
+                "partial",
+                format!(
+                    "{} resources need setup, {} unapplied fields",
+                    self.needs_setup,
+                    self.deferred.len()
+                ),
+            )
+        } else if self.verified && self.conflicts > 0 {
+            (
+                "conflict",
+                format!(
+                    "Cloud synchronization verified with {} conflicts and {} unapplied fields",
+                    self.conflicts,
+                    self.deferred.len()
+                ),
+            )
+        } else if self.verified {
+            (
+                "success",
+                if self.restored {
+                    t!("settings.syncRestoreDone").to_string()
+                } else if self.published {
+                    "Cloud synchronization applied and verified".to_string()
+                } else {
+                    "Cloud synchronization is already up to date".to_string()
+                },
+            )
+        } else {
+            (
+                "failed",
+                format!(
+                    "Cloud synchronization could not be verified: {}",
+                    self.publication_error.as_deref().unwrap_or("unknown")
+                ),
+            )
+        };
+        let mut entry = nyaterm_core::CloudSyncHistoryEntry::sync(
+            status,
+            if self.restored {
+                "manual_restore"
             } else {
-                (
-                    "failed",
-                    format!(
-                        "Cloud synchronization could not be verified: {}",
-                        self.publication_error.as_deref().unwrap_or("unknown")
-                    ),
-                )
-            };
-        let mut entry =
-            nyaterm_core::CloudSyncHistoryEntry::sync(status, trigger, provider, None, message);
+                trigger
+            },
+            provider,
+            None,
+            message,
+        );
         entry.duration_ms = duration_ms;
         entry
     }
@@ -804,9 +855,23 @@ pub(super) fn apply_and_publish(
     store: &StoreBlockingClient,
     settings: &CloudSyncSettings,
     options: &LocalCloudSyncOptions,
-    mut preview: Preview,
+    preview: Preview,
     control: &CloudSyncOperationControl,
 ) -> Result<SyncReport, CloudSyncError> {
+    apply_reviewed(store, settings, options, preview, control, false)
+}
+
+pub(super) fn apply_reviewed(
+    store: &StoreBlockingClient,
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+    mut preview: Preview,
+    control: &CloudSyncOperationControl,
+    restore: bool,
+) -> Result<SyncReport, CloudSyncError> {
+    if restore && !preview.presentation.can_restore {
+        return Err(CloudSyncError::LocalChangedDuringSync);
+    }
     if preview.apply.destination != destination(settings, options) {
         return Err(CloudSyncError::LocalChangedDuringSync);
     }
@@ -823,7 +888,7 @@ pub(super) fn apply_and_publish(
     if verification.apply.expected_record != preview.apply.expected_record
         || verification.apply.generation != preview.apply.generation
     {
-        if preview.reviewed || preview.resolved {
+        if restore || preview.reviewed || preview.resolved {
             // Manual consent and staged field decisions both belong to the
             // reviewed snapshot. Never apply an unseen replacement plan.
             return Err(CloudSyncError::LocalChangedDuringSync);
@@ -834,6 +899,7 @@ pub(super) fn apply_and_publish(
         // for minutes and re-downloaded the whole replica on every attempt.
         preview = verification;
     }
+    let needs_setup = preview.presentation.needs_setup.len();
     if preview.unchanged() {
         // Both sides have been checked again. No business or causal operation
         // needs committing, so retain the verified encrypted record verbatim.
@@ -843,6 +909,8 @@ pub(super) fn apply_and_publish(
         // not merely a check, so "上次同步" must move off "从未".
         record_sync(store);
         return Ok(SyncReport {
+            restored: false,
+            needs_setup,
             conflicts: preview.apply.local.conflicts.len(),
             deferred: deferred_fields(&preview.apply.local.deferred),
             // A retained address was already re-published by the apply that
@@ -871,6 +939,12 @@ pub(super) fn apply_and_publish(
                 | nyaterm_store::safety_backup::VerifiedBackupError::Read(_) => invalid(),
             })?;
     }
+    if restore {
+        // The entire document was obtained from verified remote publications.
+        // Remember it as the baseline so a restart does not echo it back.
+        preview.apply.local.published_document = Some(digest(&preview.apply.plan.replica.document));
+        preview.apply.local.migration_approved = true;
+    }
     control.begin_commit()?;
     let destination = preview.apply.destination.clone();
     let password = options.master_password.clone();
@@ -895,6 +969,19 @@ pub(super) fn apply_and_publish(
             "Cloud sync kept this device's address because a saved password is bound to it"
         );
     }
+    if restore {
+        record_sync(store);
+        return Ok(SyncReport {
+            restored: true,
+            needs_setup,
+            conflicts,
+            deferred,
+            kept,
+            verified: true,
+            published: false,
+            publication_error: None,
+        });
+    }
     match super::cloud_sync_provider::with_remote(
         store,
         settings,
@@ -902,13 +989,16 @@ pub(super) fn apply_and_publish(
         "v4_publish",
         |remote, _| publish(store, options, &destination, record, remote),
     ) {
-        Ok(report) => {
+        Ok(mut report) => {
+            report.needs_setup = needs_setup;
             // The verification above already recorded the check; a successful
             // publication also counts as a sync.
             record_sync(store);
             Ok(report)
         }
         Err(error) => Ok(SyncReport {
+            restored: false,
+            needs_setup,
             conflicts,
             deferred,
             kept,
@@ -1023,6 +1113,8 @@ fn publish(
         &record,
     )?;
     Ok(SyncReport {
+        restored: false,
+        needs_setup: 0,
         conflicts: record.conflicts.len(),
         deferred: deferred_fields(&record.deferred),
         kept: record.kept.clone(),

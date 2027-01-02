@@ -10,7 +10,7 @@ pub(in crate::app_shell::controller) struct AutoSyncCoordinator {
     started_at: Option<Instant>,
     history_errors: std::collections::HashMap<String, Instant>,
     had_error: bool,
-    last_attention: Option<(usize, Vec<String>)>,
+    last_attention: Option<(usize, usize, Vec<String>)>,
 }
 
 impl AutoSyncCoordinator {
@@ -104,8 +104,14 @@ impl AutoSyncCoordinator {
             .take()
             .map(|start| now.duration_since(start).as_millis() as u64);
         if let Ok(AutoSyncResult::V4(report, _)) = result {
-            if report.verified && (report.conflicts > 0 || !report.deferred.is_empty()) {
-                let attention = (report.conflicts, report.deferred.clone());
+            if report.verified
+                && (report.conflicts > 0 || report.needs_setup > 0 || !report.deferred.is_empty())
+            {
+                let attention = (
+                    report.conflicts,
+                    report.needs_setup,
+                    report.deferred.clone(),
+                );
                 self.had_error = false;
                 if self.last_attention.as_ref() == Some(&attention) {
                     return None;
@@ -121,7 +127,11 @@ impl AutoSyncCoordinator {
             Ok(AutoSyncResult::Synced(sync)) if sync.outcome != CloudSyncOutcome::UpToDate => {
                 self.had_error = false;
                 CloudSyncHistoryEntry::sync(
-                    "success",
+                    if sync.partially_applied() {
+                        "partial"
+                    } else {
+                        "success"
+                    },
                     trigger.history_name(),
                     Some(sync.status.provider.clone()),
                     sync.pointer.as_ref().map(|p| p.revision_id.clone()),

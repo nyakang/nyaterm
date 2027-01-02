@@ -849,8 +849,7 @@ impl nyaterm_core::CloudLocalStore for StoreBlockingClient {
         let config_dir = options.config_dir.clone();
         let snapshot = snapshot.clone();
         let snapshot_password = options.master_password.clone();
-        let database_path = config_dir.join("nyaterm.redb");
-        let safety_backup_path = cloud_store_response(self.request(
+        cloud_store_response(self.request(
             0,
             store_mutation(StoreDomain::CloudSync, move |store| {
                 let backup = store.apply_cloud_sync_snapshot(
@@ -861,11 +860,7 @@ impl nyaterm_core::CloudLocalStore for StoreBlockingClient {
                 LoadBootstrap.load(store)?;
                 Ok(backup)
             }),
-        ))?;
-        Ok(nyaterm_core::CloudSyncBackupInfo {
-            database_path,
-            safety_backup_path,
-        })
+        ))
     }
 
     fn apply_sync_snapshot_checked(
@@ -902,13 +897,7 @@ impl nyaterm_core::CloudLocalStore for StoreBlockingClient {
                 state.last_synced_payload_hash = Some(applied.meta.payload_hash);
                 store.save_cloud_sync_state(&state)?;
                 LoadBootstrap.load(store)?;
-                Ok((
-                    nyaterm_core::CloudSyncBackupInfo {
-                        database_path: store.db_path().to_path_buf(),
-                        safety_backup_path: backup,
-                    },
-                    state,
-                ))
+                Ok((backup, state))
             }),
         ))
     }

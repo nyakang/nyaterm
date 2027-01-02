@@ -358,7 +358,7 @@ impl NyaTermApp {
                     store.load_translation_settings()?
                 };
                 let saved_cloud_sync_settings = if cloud_changed {
-                    store.save_cloud_sync_settings(cloud_sync_settings)?
+                    store.save_cloud_sync_preferences(cloud_sync_settings)?
                 } else {
                     store.load_cloud_sync_settings()?
                 };
@@ -479,6 +479,13 @@ impl NyaTermApp {
                         this.begin_settings_draft(cx);
                         this.ensure_settings_tab_inputs(this.shell.settings_active_tab(), cx);
                         cx.notify();
+                    }
+                    if cloud_changed
+                        && this.cloud_sync.settings().enabled
+                        && crate::features::sync::uses_causal_sync(this.cloud_sync.settings())
+                        && !this.cloud_sync.job_running()
+                    {
+                        this.run_cloud_sync_v3_preview(cx);
                     }
                     this.request_settings_panel_refresh(cx);
                 }

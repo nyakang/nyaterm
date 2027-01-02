@@ -1768,6 +1768,8 @@ fn deferred_field_summaries_name_records_without_flooding_the_status_line() {
 fn the_status_line_names_records_kept_on_their_local_address() {
     use crate::features::sync::cloud_sync_v4::SyncReport;
     let report = SyncReport {
+        restored: false,
+        needs_setup: 0,
         conflicts: 0,
         deferred: Vec::new(),
         kept: vec!["UBT-22.04".into()],
@@ -1783,6 +1785,8 @@ fn the_status_line_names_records_kept_on_their_local_address() {
         "the local password is never dropped: {message}"
     );
     let clean = SyncReport {
+        restored: false,
+        needs_setup: 0,
         conflicts: 0,
         deferred: Vec::new(),
         kept: Vec::new(),
@@ -1805,6 +1809,8 @@ fn the_status_line_names_records_kept_on_their_local_address() {
 fn a_finished_manual_apply_is_traceable_in_the_history_list() {
     use crate::features::sync::cloud_sync_v4::SyncReport;
     let report = |verified, published| SyncReport {
+        restored: false,
+        needs_setup: 0,
         conflicts: 0,
         deferred: Vec::new(),
         kept: Vec::new(),
@@ -1922,4 +1928,68 @@ fn preview_state_is_distinct_from_a_verified_sync_and_invalidated_by_edits() {
     report.verified = false;
     state.finish_report(Default::default(), &report);
     assert_eq!(state.display_state(true), CloudSyncLiveState::Unpublished);
+}
+
+#[test]
+fn fresh_restore_keeps_connections_with_excluded_keys_and_never_echoes_them() {
+    let a = TestConfigDir::new("nyaterm-restore-source");
+    let b = TestConfigDir::new("nyaterm-restore-target");
+    let remote = TestConfigDir::new("nyaterm-restore-cloud");
+    let (source, settings, oa) = setup(&a, &remote);
+    let (target, _, ob) = setup(&b, &remote);
+    let control = CloudSyncOperationControl::default();
+    source.request_fn(StoreDomain::CloudSync, |s| {
+        s.save_ssh_key(serde_json::from_value(json!({"id":"key","name":"Key","key":"fixture"}))?)?;
+        for i in 0..283 {
+            let mut c: SavedConnection = serde_json::from_value(json!({"id":format!("c-{i}"),"name":format!("Server {i}"),"host":"example.test","port":22,"username":"u","type":"ssh"}))?;
+            if i<52 {c.auth=Some(nyaterm_core::ConnectionAuth{mode:"key".into(),key_id:Some("key".into()),..Default::default()});}
+            s.save_connection(&c)?;
+        }
+        s.replace_tunnels(&[serde_json::from_value(json!({"id":"t","name":"Tunnel","connection_id":"c-0","listen_port":2345}))?])
+    }).unwrap();
+    let outgoing = preview_manual(&source, &settings, &oa, &control).unwrap();
+    assert!(!outgoing.summary().can_restore);
+    apply_and_publish(&source, &settings, &oa, outgoing, &control).unwrap();
+    let check = || preview_manual(&target, &settings, &ob, &control).unwrap();
+    let incoming = check();
+    let summary = incoming.summary();
+    assert!(summary.can_restore, "local edits {}", summary.local_edits);
+    assert_eq!(summary.resources, 284);
+    assert!(summary.deferred.is_empty());
+    assert_eq!(summary.needs_setup.len(), 53);
+    let observed = incoming.apply.local.observed.clone();
+    let result = super::apply_reviewed(&target, &settings, &ob, incoming, &control, true).unwrap();
+    assert!(result.restored && !result.published);
+    assert_eq!(
+        result.history_entry("manual_sync", None, None).status,
+        "partial"
+    );
+    let next = check();
+    assert_eq!(next.apply.local.observed, observed);
+    assert_eq!(next.summary().local_edits, 0);
+    assert!(!next.summary().can_restore);
+    assert!(
+        !apply_and_publish(&target, &settings, &ob, next, &control)
+            .unwrap()
+            .published
+    );
+    target
+        .request_fn(StoreDomain::CloudSync, |s| {
+            assert_eq!(
+                s.get_connection("c-0")?
+                    .unwrap()
+                    .auth
+                    .unwrap()
+                    .key_id
+                    .as_deref(),
+                Some("key")
+            );
+            assert!(s.list_ssh_keys()?.is_empty());
+            s.save_ssh_key(serde_json::from_value(
+                json!({"id":"key","name":"Key","key":"fixture"}),
+            )?)?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(check().up_to_date());
 }

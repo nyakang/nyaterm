@@ -138,7 +138,7 @@ fn cloud_sync_history_log_value(entry: &CloudSyncHistoryEntry) -> serde_json::Va
 fn history_log_level(status: &str) -> &'static str {
     match status {
         "failed" => "error",
-        "conflict" => "warn",
+        "conflict" | "partial" => "warn",
         _ => "info",
     }
 }

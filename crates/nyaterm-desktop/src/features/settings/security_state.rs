@@ -403,6 +403,10 @@ impl SecurityFeatureState {
         true
     }
 
+    pub(in crate::features) fn catalog_generation(&self) -> u64 {
+        self.catalog_refresh.generation
+    }
+
     pub(in crate::features) fn catalog_loading(&self) -> bool {
         self.catalog_refresh.loading
     }

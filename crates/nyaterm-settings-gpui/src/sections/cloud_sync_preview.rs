@@ -47,6 +47,9 @@ pub struct SyncConflictView {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncPreviewView {
+    pub can_restore: bool,
+    pub needs_setup: Vec<String>,
+    pub deferred_resources: Vec<String>,
     pub local_edits: usize,
     pub resources: usize,
     pub categories: Vec<SyncCategoryPreviewView>,
@@ -70,12 +73,15 @@ enum CloudSyncPreviewAction {
     KeepLocal,
     KeepRemote,
     ToggleDetails,
+    Technical,
     ToggleGroup(Vec<usize>, bool),
     ApplyGroupChoice(Vec<(usize, usize)>),
     ToggleRow(usize, bool),
     ToggleRowChoice(usize, usize),
     ApplyStaged,
     ApplyPreview,
+    Restore,
+    Manage,
 }
 
 type CloudSyncPreviewHandler = Rc<dyn Fn(CloudSyncPreviewAction, &mut Window, &mut App)>;
@@ -203,6 +209,8 @@ struct CloudSyncPreviewProps<'a> {
     pub selection: &'a BTreeSet<usize>,
     pub choices: &'a BTreeMap<usize, usize>,
     pub rows_visible: bool,
+    pub technical: bool,
+    pub search: Option<(&'a gpui::Entity<nyaterm_ui::NyaInputState>, String)>,
     pub code_font_family: SharedString,
     pub on_action: CloudSyncPreviewHandler,
 }
@@ -357,7 +365,11 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
                     div()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
-                        .child(t!("settings.syncLocalChanges")),
+                        .child(if props.summary.can_restore {
+                            t!("settings.syncRestoreHint")
+                        } else {
+                            t!("settings.syncLocalChanges")
+                        }),
                 )
                 .child(category_list),
         );
@@ -390,6 +402,35 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
                 .child(t!("settings.syncV3MigrationNotice")),
         );
     }
+    let mut query = "";
+    if let Some((input, filter)) = &props.search {
+        query = filter.trim();
+        content = content.child(
+            div()
+                .w_full()
+                .h(px(32.))
+                .child(nyaterm_ui::NyaInput::new(input)),
+        );
+    }
+    if !props.summary.needs_setup.is_empty() {
+        let manage = props.on_action.clone();
+        content = content
+            .child(div().text_color(rgb(palette.warning)).child(t!(
+                "settings.syncNeedsSetup",
+                count = props.summary.needs_setup.len()
+            )))
+            .child(issue_list(
+                "sync-setup",
+                &props.summary.needs_setup,
+                palette,
+                query,
+            ))
+            .child(div().flex().child(settings_button(
+                "sync-manage",
+                t!("settings.syncSelectionTitle"),
+                move |_, window, cx| manage(CloudSyncPreviewAction::Manage, window, cx),
+            )));
+    }
     if !props.summary.deferred.is_empty() {
         let mut deferred_box = div()
             .rounded_md()
@@ -411,14 +452,26 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
                         count = props.summary.deferred.len()
                     )),
             );
-        for field in &props.summary.deferred {
-            deferred_box = deferred_box.child(
-                div()
-                    .font_family(props.code_font_family.clone())
-                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(field.clone()),
-            );
+        let toggle = props.on_action.clone();
+        deferred_box = deferred_box
+            .child(issue_list(
+                "sync-deferred",
+                &props.summary.deferred_resources,
+                palette,
+                query,
+            ))
+            .child(div().flex().child(settings_button(
+                "sync-technical",
+                t!("remoteDesktop.rdpTechnicalDetails"),
+                move |_, window, cx| toggle(CloudSyncPreviewAction::Technical, window, cx),
+            )));
+        if props.technical {
+            deferred_box = deferred_box.child(issue_list(
+                "sync-technical-fields",
+                &props.summary.deferred,
+                palette,
+                query,
+            ));
         }
         content = content.child(deferred_box);
     }
@@ -459,6 +512,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
         }
     }
 
+    let on_restore = props.on_action.clone();
     let on_apply = props.on_action.clone();
     let on_preview = props.on_action.clone();
     let on_cancel = props.on_action;
@@ -476,11 +530,26 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
             .flex_wrap()
             .items_center()
             .gap_2()
+            .when(props.summary.can_restore, |row| {
+                row.child(
+                    settings_button(
+                        "sync-restore",
+                        t!("settings.syncRestore"),
+                        move |_, window, cx| {
+                            on_restore(CloudSyncPreviewAction::Restore, window, cx)
+                        },
+                    )
+                    .variant(nyaterm_ui::NyaButtonVariant::Primary)
+                    .disabled(!props.actions_enabled),
+                )
+            })
             .child(
                 settings_button("sync-v3-apply", apply_label, move |_, window, cx| {
                     on_apply(CloudSyncPreviewAction::ApplyPreview, window, cx)
                 })
-                .variant(nyaterm_ui::NyaButtonVariant::Primary)
+                .when(!props.summary.can_restore, |button| {
+                    button.variant(nyaterm_ui::NyaButtonVariant::Primary)
+                })
                 .disabled(!props.actions_enabled || !props.choices.is_empty()),
             )
             .child(
@@ -498,6 +567,36 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
             )),
     );
     content.into_any_element()
+}
+
+fn issue_list(id: &'static str, rows: &[String], palette: ThemePalette, query: &str) -> AnyElement {
+    let rows: Vec<_> = rows
+        .iter()
+        .filter(|label| query.is_empty() || label.to_lowercase().contains(query))
+        .cloned()
+        .collect();
+    if rows.is_empty() {
+        return div().into_any_element();
+    }
+    let height = 26. * rows.len().min(6) as f32;
+    gpui::uniform_list(id, rows.len(), move |range, _, _| {
+        range
+            .map(|index| {
+                div()
+                    .id((id, index))
+                    .w_full()
+                    .h(px(26.))
+                    .truncate()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .text_color(rgb(palette.text))
+                    .child(rows[index].clone())
+                    .tooltip(full_text_tooltip(rows[index].clone()))
+            })
+            .collect()
+    })
+    .w_full()
+    .h(px(height))
+    .into_any_element()
 }
 
 fn preview_delta_chip(color: u32, text: String) -> gpui::Div {

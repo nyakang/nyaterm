@@ -276,6 +276,8 @@ impl CloudLocalStore for TestLocalStore {
             .apply_raw_portable_snapshot(snapshot)
             .map_err(|error| CloudSyncError::LocalStore(error.to_string()))?;
         Ok(CloudSyncBackupInfo {
+            needs_setup: 0,
+            deferred_fields: 0,
             database_path: store.db_path().to_path_buf(),
             safety_backup_path: None,
         })

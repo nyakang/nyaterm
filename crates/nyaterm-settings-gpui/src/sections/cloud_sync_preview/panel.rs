@@ -36,6 +36,8 @@ pub enum PreviewCommand {
     Run,
     Cancel,
     Apply,
+    Restore,
+    Manage,
     Resolve(Vec<(usize, usize)>),
 }
 
@@ -44,6 +46,7 @@ struct StagedChoices {
     selection: BTreeSet<usize>,
     choices: BTreeMap<usize, usize>,
     rows_visible: bool,
+    technical: bool,
 }
 
 impl StagedChoices {
@@ -86,6 +89,9 @@ impl StagedChoices {
 
     fn edit(&mut self, action: Action, conflicts: &[SyncConflictView]) -> Option<PreviewCommand> {
         match action {
+            Action::Restore => return Some(PreviewCommand::Restore),
+            Action::Manage => return Some(PreviewCommand::Manage),
+            Action::Technical => self.technical = !self.technical,
             Action::RunPreview => return Some(PreviewCommand::Run),
             Action::Cancel => return Some(PreviewCommand::Cancel),
             Action::ApplyPreview => {
@@ -138,6 +144,7 @@ pub struct CloudSyncPreviewPanel {
     revision: u64,
     identity: Option<(u64, u64)>,
     staged: StagedChoices,
+    search: Option<(gpui::Entity<nyaterm_ui::NyaInputState>, gpui::Subscription)>,
 }
 
 impl EventEmitter<PreviewRequest> for CloudSyncPreviewPanel {}
@@ -159,6 +166,23 @@ impl CloudSyncPreviewPanel {
                 self.identity = identity;
             }
         }
+        self.search = next
+            .as_ref()
+            .and_then(|s| s.summary.as_ref())
+            .filter(|s| s.needs_setup.len() + s.deferred_resources.len() > 6)
+            .map(|_| {
+                let search = cx.new(|cx| {
+                    nyaterm_ui::NyaInputState::new(cx, "").placeholder(t!("settings.search"))
+                });
+                let subscription =
+                    cx.subscribe(&search, |_, _, event: &nyaterm_ui::NyaInputEvent, cx| {
+                        if matches!(event, nyaterm_ui::NyaInputEvent::Changed(_)) {
+                            cx.notify()
+                        }
+                    });
+                (search, subscription)
+            });
+        self.staged.technical = false;
         self.revision = self.revision.wrapping_add(1);
         self.snapshot = next;
         cx.notify();
@@ -245,6 +269,11 @@ impl Render for CloudSyncPreviewPanel {
             selection: &self.staged.selection,
             choices: &self.staged.choices,
             rows_visible: self.staged.rows_visible,
+            technical: self.staged.technical,
+            search: self
+                .search
+                .as_ref()
+                .map(|(input, _)| (input, input.read(cx).value(cx).to_lowercase())),
             code_font_family: snapshot.code_font_family.clone(),
             on_action: handler,
         })
@@ -316,6 +345,9 @@ mod tests {
                 categories: vec![],
                 browser_upgrade: false,
                 migration: false,
+                can_restore: false,
+                needs_setup: vec![],
+                deferred_resources: vec![],
                 deferred: vec![],
                 conflicts: vec![row],
             })),

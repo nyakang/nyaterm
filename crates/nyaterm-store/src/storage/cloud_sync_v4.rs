@@ -1,4 +1,5 @@
 //! V4 configuration application uses domain transactions, never backup restore.
+mod dependencies;
 mod rotation;
 mod secrets;
 mod selection;
@@ -440,7 +441,7 @@ impl ConnectionStore {
         &self,
         snapshot: &nyaterm_core::RawPortableSnapshot,
         password: &str,
-    ) -> Result<(), StorageError> {
+    ) -> Result<(usize, usize), StorageError> {
         nyaterm_core::portable_snapshot::validate_raw_snapshot(snapshot)?;
         // A transient view reuses the same transaction, classified overlay and
         // credential-binding guards as field merge. It never creates a replica
@@ -475,8 +476,8 @@ impl ConnectionStore {
             },
             trust_approvals: BTreeMap::new(),
         };
-        self.apply_core_plan(prepared, password, true, |_| {})?;
-        Ok(())
+        let (record, needs_setup) = self.apply_core_plan(prepared, password, true, |_| {})?;
+        Ok((needs_setup, record.deferred.len()))
     }
 
     pub fn project_v4_legacy_trust(
@@ -790,6 +791,7 @@ impl ConnectionStore {
         observe: impl FnMut(ApplyPoint),
     ) -> Result<LocalReplica, StorageError> {
         self.apply_core_plan(prepared, password, false, observe)
+            .map(|(record, _)| record)
     }
 
     fn apply_core_plan(
@@ -798,7 +800,7 @@ impl ConnectionStore {
         password: &str,
         snapshot_only: bool,
         mut observe: impl FnMut(ApplyPoint),
-    ) -> Result<LocalReplica, StorageError> {
+    ) -> Result<(LocalReplica, usize), StorageError> {
         let current = self.load_v4_view(&prepared.destination, password, &prepared.plan.scope)?;
         if current.record_hash != prepared.expected_record
             || current.generation != prepared.generation
@@ -850,7 +852,7 @@ impl ConnectionStore {
         )?;
         reconstruct(&mut entities, &application.effective, &prepared.plan.scope)?;
         let sessions: SessionsConfig = serde_json::from_value(entities["sessions"].clone())?;
-        validate_relationships(&entities)?;
+        validate_relationships(&entities, &current.projection.values)?;
         let notes: NotesSnapshot = serde_json::from_value(entities["notes"].clone())?;
         validate_notes_snapshot(&notes)?;
         // Rejected local bindings stay deferred; they do not authorize a new
@@ -908,7 +910,7 @@ impl ConnectionStore {
             super::vault::bump_ssh_key_revision();
             self.invalidate_credential_inputs();
         }
-        Ok(prepared.local)
+        Ok((prepared.local, application.needs_setup.len()))
     }
 }
 
@@ -1120,7 +1122,10 @@ fn constrain_application(
         .iter()
         .map(|(key, value)| serde_json::from_str::<Value>(value).map(|value| (key.clone(), value)))
         .collect::<Result<BTreeMap<_, _>, _>>()?;
-    isolate_changes(local, desired, |values| {
+    // The last accepted batch is the effective catalog, including the
+    // all-valid fast path. Avoid rebuilding it for dependency diagnostics.
+    let mut accepted = None;
+    let mut application = isolate_changes(local, desired, |values| {
         let mut candidate = original.clone();
         let validate = || -> Result<(), StorageError> {
             if scope.trusted_hosts && !nyaterm_sync::trust::approved(local, values, trust_approvals)
@@ -1131,7 +1136,7 @@ fn constrain_application(
             if !scope.secrets || selection::excludes_inline_credentials(&original)? {
                 secrets::validate_excluded_bindings(&candidate, &original)?;
             }
-            validate_relationships(&candidate)?;
+            validate_relationships(&candidate, local)?;
             validate_authentication_references(&candidate, &original)?;
             if scope.ai {
                 validate_ai_application(&candidate["settings"], &original["settings"])?;
@@ -1141,9 +1146,15 @@ fn constrain_application(
             Ok(())
         };
         let mut validate = validate;
-        validate().is_ok()
+        if validate().is_err() {
+            return false;
+        }
+        accepted = Some(candidate);
+        true
     })
-    .map_err(|_| invalid())
+    .map_err(|_| invalid())?;
+    application.needs_setup = dependencies::issues(&accepted.ok_or_else(invalid)?)?;
+    Ok(application)
 }
 
 fn validate_authentication_references(
@@ -1193,6 +1204,12 @@ fn validate_authentication_references(
                 .and_then(Value::as_str)
                 .ok_or_else(invalid)?;
             let previous = old_by_id.get(id).copied();
+            // A new connection can carry unresolved identities without changing
+            // an existing login. Keep the raw IDs so it cannot fall back to
+            // another credential or publish a deletion on the next capture.
+            if kind == "connection" && previous.is_none() {
+                continue;
+            }
             let field = if kind == "connection" {
                 "authentication"
             } else {
@@ -1734,7 +1751,17 @@ fn write_collection(
     Ok(())
 }
 
-fn validate_relationships(entities: &BTreeMap<String, Value>) -> Result<(), StorageError> {
+fn validate_relationships(
+    entities: &BTreeMap<String, Value>,
+    original: &SyncValues,
+) -> Result<(), StorageError> {
+    // An excluded route may never have existed on this device. Keep its ID
+    // and block use at dispatch, but never orphan an existing route by deletion.
+    let removed = |kind: &str, id: &str| {
+        original.contains_key(
+            &SyncFieldId::presence(nyaterm_core::sync_schema::SyncResourceId::new(kind, id)).key(),
+        )
+    };
     let sessions: SessionsConfig = serde_json::from_value(entities["sessions"].clone())?;
     let proxies: Vec<nyaterm_core::ProxyConfig> =
         serde_json::from_value(entities["proxies"].clone())?;
@@ -1794,7 +1821,7 @@ fn validate_relationships(entities: &BTreeMap<String, Value>) -> Result<(), Stor
             .network
             .as_ref()
             .and_then(|network| network.proxy_id.as_deref())
-            .is_some_and(|id| !proxy_ids.contains(id))
+            .is_some_and(|id| !proxy_ids.contains(id) && removed("proxy", id))
         {
             return Err(invalid());
         }
@@ -1808,8 +1835,13 @@ fn validate_relationships(entities: &BTreeMap<String, Value>) -> Result<(), Stor
                 .network
                 .as_ref()
                 .and_then(|network| network.proxy_jump_id.as_deref())
-                .map(|id| connections.get(id).copied().ok_or_else(invalid))
-                .transpose()?;
+                .map(|id| match connections.get(id) {
+                    Some(jump) => Ok(Some(*jump)),
+                    None if removed("connection", id) => Err(invalid()),
+                    None => Ok(None),
+                })
+                .transpose()?
+                .flatten();
             if current.is_some_and(|jump| {
                 !matches!(jump.config, nyaterm_core::ConnectionType::Ssh { .. })
             }) {
@@ -1832,9 +1864,12 @@ fn validate_relationships(entities: &BTreeMap<String, Value>) -> Result<(), Stor
             .as_deref()
             .is_some_and(|id| !tunnel_group_ids.contains(id))
             || tunnel.connection_id.as_deref().is_some_and(|id| {
-                connections.get(id).is_none_or(|connection| {
-                    !matches!(connection.config, nyaterm_core::ConnectionType::Ssh { .. })
-                })
+                connections.get(id).map_or_else(
+                    || removed("connection", id),
+                    |connection| {
+                        !matches!(connection.config, nyaterm_core::ConnectionType::Ssh { .. })
+                    },
+                )
             })
         {
             return Err(invalid());

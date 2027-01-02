@@ -102,6 +102,11 @@ impl NyaTermApp {
             }
         };
 
+        if let Some(message) = self.connection_dependency_warning(&built) {
+            self.shell.set_status(message);
+            cx.notify();
+            return;
+        }
         let Some((generation, attempt)) = self.connection_state.begin_editor_test() else {
             return;
         };

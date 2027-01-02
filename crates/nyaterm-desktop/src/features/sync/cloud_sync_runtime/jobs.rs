@@ -212,9 +212,9 @@ impl NyaTermApp {
                             result.pointer.clone(),
                             cx,
                         );
-                        let message = cloud_sync_outcome_message(result.outcome);
+                        let (status, message) = snapshot_outcome(&result);
                         let mut history = CloudSyncHistoryEntry::sync(
-                            "success",
+                            status,
                             if force {
                                 "manual_force_push"
                             } else {
@@ -229,7 +229,7 @@ impl NyaTermApp {
                         );
                         history.duration_ms = Some(started_at.elapsed().as_millis() as u64);
                         this.queue_cloud_sync_history_refresh(Some(history), cx);
-                        this.cloud_sync.complete_job(result.state, message.clone());
+                        this.cloud_sync.finish_snapshot(result, message.clone());
                         this.shell.set_status(message);
                     }
                     Err(error) => {
@@ -383,9 +383,9 @@ impl NyaTermApp {
                             result.pointer.clone(),
                             cx,
                         );
-                        let message = cloud_sync_outcome_message(result.outcome);
+                        let (status, message) = snapshot_outcome(&result);
                         let mut history = CloudSyncHistoryEntry::sync(
-                            "success",
+                            status,
                             if force {
                                 "manual_force_pull"
                             } else {
@@ -400,7 +400,7 @@ impl NyaTermApp {
                         );
                         history.duration_ms = Some(started_at.elapsed().as_millis() as u64);
                         this.queue_cloud_sync_history_refresh(Some(history), cx);
-                        this.cloud_sync.complete_job(result.state, message.clone());
+                        this.cloud_sync.finish_snapshot(result, message.clone());
                         this.shell.set_status(message);
                         this.refresh_store_from_runtime_and_sync_theme(cx);
                     }
@@ -542,9 +542,9 @@ impl NyaTermApp {
                             result.pointer.clone(),
                             cx,
                         );
-                        let message = cloud_sync_outcome_message(result.outcome);
+                        let (status, message) = snapshot_outcome(&result);
                         let mut history = CloudSyncHistoryEntry::sync(
-                            "success",
+                            status,
                             if force {
                                 "manual_provider_force_push"
                             } else {
@@ -559,7 +559,7 @@ impl NyaTermApp {
                         );
                         history.duration_ms = Some(started_at.elapsed().as_millis() as u64);
                         this.queue_cloud_sync_history_refresh(Some(history), cx);
-                        this.cloud_sync.complete_job(result.state, message.clone());
+                        this.cloud_sync.finish_snapshot(result, message.clone());
                         this.shell.set_status(message);
                     }
                     Err(error) => {
@@ -715,9 +715,9 @@ impl NyaTermApp {
                             result.pointer.clone(),
                             cx,
                         );
-                        let message = cloud_sync_outcome_message(result.outcome);
+                        let (status, message) = snapshot_outcome(&result);
                         let mut history = CloudSyncHistoryEntry::sync(
-                            "success",
+                            status,
                             if force {
                                 "manual_provider_force_pull"
                             } else {
@@ -732,7 +732,7 @@ impl NyaTermApp {
                         );
                         history.duration_ms = Some(started_at.elapsed().as_millis() as u64);
                         this.queue_cloud_sync_history_refresh(Some(history), cx);
-                        this.cloud_sync.complete_job(result.state, message.clone());
+                        this.cloud_sync.finish_snapshot(result, message.clone());
                         this.shell.set_status(message);
                         this.refresh_store_from_runtime_and_sync_theme(cx);
                     }
@@ -867,9 +867,9 @@ impl NyaTermApp {
                             result.pointer.clone(),
                             cx,
                         );
-                        let message = cloud_sync_outcome_message(result.outcome);
+                        let (status, message) = snapshot_outcome(&result);
                         let mut history = CloudSyncHistoryEntry::sync(
-                            "success",
+                            status,
                             "recover_current_remote",
                             Some(result.status.provider.clone()),
                             result
@@ -880,7 +880,7 @@ impl NyaTermApp {
                         );
                         history.duration_ms = Some(started_at.elapsed().as_millis() as u64);
                         this.queue_cloud_sync_history_refresh(Some(history), cx);
-                        this.cloud_sync.complete_job(result.state, message.clone());
+                        this.cloud_sync.finish_snapshot(result, message.clone());
                         this.shell.set_status(message);
                         this.refresh_store_from_runtime_and_sync_theme(cx);
                     }
@@ -1303,13 +1303,36 @@ fn load_current_cloud_sync_state(
         .map_err(|error| CloudSyncError::LocalStore(error.category().to_string()))
 }
 
-fn cloud_sync_outcome_message(outcome: CloudSyncOutcome) -> String {
-    match outcome {
-        CloudSyncOutcome::UpToDate => t!("settings.syncUpToDate").to_string(),
-        CloudSyncOutcome::Uploaded => t!("settings.syncPushSuccess").to_string(),
-        CloudSyncOutcome::Downloaded => t!("settings.syncPullSuccess").to_string(),
-        CloudSyncOutcome::Recovered => t!("settings.syncRecoverCurrentSuccess").to_string(),
+pub(in crate::features::sync) fn snapshot_outcome(
+    result: &nyaterm_core::CloudSyncResult,
+) -> (&'static str, String) {
+    if let Some(info) = &result.backup
+        && result.partially_applied()
+    {
+        let mut message = t!("settings.syncPartial").to_string();
+        if info.needs_setup > 0 {
+            message.push_str(&format!(
+                " · {}",
+                t!("settings.syncNeedsSetup", count = info.needs_setup)
+            ));
+        }
+        if info.deferred_fields > 0 {
+            message.push_str(&format!(
+                " · {}",
+                t!("settings.syncV3Deferred", count = info.deferred_fields)
+            ));
+        }
+        return ("partial", message);
     }
+    (
+        "success",
+        match result.outcome {
+            CloudSyncOutcome::UpToDate => t!("settings.syncUpToDate").to_string(),
+            CloudSyncOutcome::Uploaded => t!("settings.syncPushSuccess").to_string(),
+            CloudSyncOutcome::Downloaded => t!("settings.syncPullSuccess").to_string(),
+            CloudSyncOutcome::Recovered => t!("settings.syncRecoverCurrentSuccess").to_string(),
+        },
+    )
 }
 
 // Called only by a blocking job, under the same operation lock as automatic sync.

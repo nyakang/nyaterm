@@ -207,7 +207,12 @@ impl ConnectionStore {
             }
             projection.edited.insert(field);
         }
+        let restore_receipt = txn
+            .open_table(crate::storage::META_TABLE)?
+            .get(format!("sync-restored/{destination}").as_str())?
+            .map(|value| value.value().to_owned());
         Ok(SelectedView {
+            restore_receipt,
             record,
             record_hash,
             generation: before,
@@ -282,7 +287,30 @@ impl ConnectionStore {
         password: &str,
         macros: Option<&nyaterm_sync::terminal_macros::MacroSyncPlan>,
     ) -> Result<SelectedReplica, StorageError> {
-        self.apply_selected_and_macros_observed(prepared, password, macros, |_| {})
+        self.apply_selected_and_macros_observed(prepared, password, macros, None, |_| {})
+    }
+
+    pub fn restore_selected_plan(
+        &self,
+        prepared: PreparedSelectedApply,
+        password: &str,
+        macros: Option<&nyaterm_sync::terminal_macros::MacroSyncPlan>,
+        receipt: &str,
+    ) -> Result<SelectedReplica, StorageError> {
+        if prepared.expected_record.is_some()
+            || !prepared.plan.conflicts.is_empty()
+            || prepared
+                .plan
+                .categories
+                .values()
+                .any(|category| !category.expected_local.values.is_empty())
+            || macros.is_some_and(|plan| {
+                !plan.expected_catalog.macros.is_empty() || !plan.conflicts.is_empty()
+            })
+        {
+            return Err(StorageError::CloudSyncLocalChanged);
+        }
+        self.apply_selected_and_macros_observed(prepared, password, macros, Some(receipt), |_| {})
     }
 
     fn apply_selected_observed(
@@ -291,7 +319,7 @@ impl ConnectionStore {
         password: &str,
         observe: impl FnMut(ApplyPoint),
     ) -> Result<SelectedReplica, StorageError> {
-        self.apply_selected_and_macros_observed(prepared, password, None, observe)
+        self.apply_selected_and_macros_observed(prepared, password, None, None, observe)
     }
 
     fn apply_selected_and_macros_observed(
@@ -299,6 +327,7 @@ impl ConnectionStore {
         mut prepared: PreparedSelectedApply,
         password: &str,
         macros: Option<&nyaterm_sync::terminal_macros::MacroSyncPlan>,
+        receipt: Option<&str>,
         mut observe: impl FnMut(ApplyPoint),
     ) -> Result<SelectedReplica, StorageError> {
         prepared.plan.validate().map_err(|_| invalid())?;
@@ -388,6 +417,14 @@ impl ConnectionStore {
         )?;
         txn.open_table(RECORDS)?
             .insert(prepared.destination.as_str(), bytes.as_slice())?;
+        let key = format!("sync-restored/{}", prepared.destination);
+        let mut meta = txn.open_table(crate::storage::META_TABLE)?;
+        if let Some(receipt) = receipt {
+            meta.insert(key.as_str(), receipt)?;
+        } else {
+            meta.remove(key.as_str())?;
+        }
+        drop(meta);
         purge_edits(&txn, password)?;
         observe(ApplyPoint::Replica);
         txn.commit()?;

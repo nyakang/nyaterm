@@ -5,7 +5,15 @@ use nyaterm_core::sync_schema::{SyncFieldId, SyncValues};
 
 use crate::engine::SyncError;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DependencyIssue {
+    pub resource: nyaterm_core::sync_schema::SyncResourceId,
+    pub name: String,
+    pub reason: nyaterm_core::sync_schema::dependencies::MissingDependency,
+}
+
 pub struct SyncApplication {
+    pub needs_setup: Vec<DependencyIssue>,
     pub effective: SyncValues,
     pub deferred: Vec<SyncFieldId>,
 }
@@ -21,6 +29,7 @@ pub fn isolate_changes(
 ) -> Result<SyncApplication, SyncError> {
     if valid(desired) {
         return Ok(SyncApplication {
+            needs_setup: Vec::new(),
             effective: desired.clone(),
             deferred: Vec::new(),
         });
@@ -64,6 +73,7 @@ pub fn isolate_changes(
             fields.sort();
             fields.dedup();
             return Ok(SyncApplication {
+                needs_setup: Vec::new(),
                 effective,
                 deferred: fields,
             });
@@ -71,6 +81,7 @@ pub fn isolate_changes(
         pending = deferred;
         if pending.is_empty() {
             return Ok(SyncApplication {
+                needs_setup: Vec::new(),
                 effective,
                 deferred: Vec::new(),
             });

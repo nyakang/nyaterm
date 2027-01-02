@@ -66,6 +66,8 @@ impl Default for SelectedReplica {
 }
 
 pub struct SelectedView {
+    /// Read-only imports are not publication acknowledgements.
+    pub restore_receipt: Option<String>,
     pub record: SelectedReplica,
     pub record_hash: Option<String>,
     pub generation: u64,

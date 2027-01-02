@@ -38,7 +38,7 @@ pub fn cloud_sync_status_dot_color(palette: ThemePalette, status: &str) -> gpui:
         "running" => rgb(palette.link),
         "success" => rgb(palette.success),
         "failed" => rgb(palette.danger),
-        "conflict" => rgb(palette.warning),
+        "partial" | "conflict" => rgb(palette.warning),
         "disabled" => rgb(palette.text_dimmed),
         _ => rgb(palette.text_muted),
     }
@@ -46,6 +46,7 @@ pub fn cloud_sync_status_dot_color(palette: ThemePalette, status: &str) -> gpui:
 
 fn cloud_sync_history_trigger(trigger: &str) -> String {
     t!(match trigger {
+        "manual_restore" => "settings.syncRestore",
         "manual_sync" => "settings.syncNow",
         "manual_push" | "manual_provider_push" => "settings.syncHistory.push",
         "manual_pull" | "manual_provider_pull" => "settings.syncHistory.pull",
@@ -78,6 +79,7 @@ fn cloud_sync_history_summary(entry: &CloudSyncHistoryEntry) -> String {
             let mut keys = HashMap::new();
             let locales = nyaterm_i18n::available_locales();
             for key in [
+                "settings.syncRestoreDone",
                 "settings.syncUpToDate",
                 "settings.syncPushSuccess",
                 "settings.syncPullSuccess",
@@ -95,6 +97,7 @@ fn cloud_sync_history_summary(entry: &CloudSyncHistoryEntry) -> String {
         }
     }
     t!(match entry.status.as_str() {
+        "partial" => "settings.syncPartial",
         "conflict" => "settings.syncHistory.conflict",
         "failed" => "settings.syncHistory.failed",
         "cancelled" | "canceled" => "settings.syncHistory.cancelled",
@@ -124,7 +127,7 @@ pub fn cloud_sync_history_row(
     );
     let icon = match entry.status.as_str() {
         "success" => "icons/check.svg",
-        "conflict" => "icons/warning.svg",
+        "partial" | "conflict" => "icons/warning.svg",
         "failed" => "icons/close.svg",
         _ => "icons/clock.svg",
     };

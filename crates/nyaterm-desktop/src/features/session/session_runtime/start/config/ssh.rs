@@ -23,7 +23,7 @@ pub(in crate::features::session::session_runtime::start) fn build_ssh_session_co
     // Resolve saved connections afresh, including reconnects and jump hosts.
     // Capture the optimistic-write baseline in the same store-owner request.
     let id = connection.id.clone();
-    let (fresh, snapshot) = context
+    let (fresh, snapshot, missing_otp) = context
         .store
         .request_fn(StoreDomain::Security, move |store| {
             let fresh = store.get_connection(&id)?;
@@ -32,9 +32,22 @@ pub(in crate::features::session::session_runtime::start) fn build_ssh_session_co
             } else {
                 None
             };
-            Ok((fresh, snapshot))
+            let missing_otp = if let Some(id) = fresh
+                .as_ref()
+                .and_then(|saved| saved.auth.as_ref())
+                .and_then(|auth| auth.otp_id.as_deref())
+                .filter(|id| !id.is_empty())
+            {
+                store.load_otp_entry_by_id(id)?.is_none()
+            } else {
+                false
+            };
+            Ok((fresh, snapshot, missing_otp))
         })
         .map_err(|error| error.to_string())?;
+    if missing_otp {
+        return Err(nyaterm_i18n::t!("settings.syncMissingOtp").to_string());
+    }
     let connection = fresh.as_ref().unwrap_or(connection);
     let ConnectionType::Ssh {
         host,

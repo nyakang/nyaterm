@@ -59,19 +59,22 @@ pub(super) fn preview_manual(
     }
 }
 
-pub(super) fn apply_and_publish(
+pub(super) fn apply_reviewed(
     store: &StoreBlockingClient,
     settings: &CloudSyncSettings,
     options: &LocalCloudSyncOptions,
     preview: Preview,
     control: &CloudSyncOperationControl,
+    restore: bool,
 ) -> Result<SyncReport, CloudSyncError> {
     match preview {
         Preview::Selected(preview) if super::uses_selected_sync(settings) => {
-            cloud_sync_selected::apply_and_publish(store, settings, options, *preview, control)
+            cloud_sync_selected::apply_reviewed(
+                store, settings, options, *preview, control, restore,
+            )
         }
         Preview::Fixed(preview) if !super::uses_selected_sync(settings) => {
-            cloud_sync_v4::apply_and_publish(store, settings, options, *preview, control)
+            cloud_sync_v4::apply_reviewed(store, settings, options, *preview, control, restore)
         }
         _ => Err(CloudSyncError::LocalChangedDuringSync),
     }

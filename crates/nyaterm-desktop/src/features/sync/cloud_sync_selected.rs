@@ -24,6 +24,8 @@ pub(super) struct Preview {
     signature: Vec<(String, String)>,
     legacy_inputs: Vec<String>,
     remote_current: bool,
+    receipt: String,
+    restored: bool,
     presentation: PreviewSummary,
 }
 
@@ -32,13 +34,35 @@ impl Preview {
         &self.presentation
     }
 
+    pub(super) fn restored_unchanged(&self) -> bool {
+        self.restored
+            && self.presentation.local_edits == 0
+            && self.presentation.conflicts.is_empty()
+            && self.apply.local.pending.is_empty()
+            && self.apply.plan.expected_local.edited.is_empty()
+            && self
+                .presentation
+                .categories
+                .iter()
+                .all(|c| c.added + c.modified + c.deleted == 0)
+            && self
+                .macros
+                .as_ref()
+                .is_none_or(|m| m.plan.expected_state.pending.is_none())
+    }
+
     /// A local diff cannot tell whether edits have already reached every channel.
     pub(super) fn up_to_date(&self) -> bool {
         let plan = &self.apply.plan;
         let local = &self.apply.local;
+        if self.restored_unchanged() {
+            return self.presentation.needs_setup.is_empty()
+                && self.presentation.deferred.is_empty();
+        }
         if self.migration
             || !self.remote_current
             || !self.presentation.conflicts.is_empty()
+            || !self.presentation.needs_setup.is_empty()
             || !self.presentation.deferred.is_empty()
             || !local.deferred.is_empty()
             || !local.pending.is_empty()
@@ -118,10 +142,15 @@ impl Preview {
         };
         summary.deferred = application.deferred.iter().map(field_label).collect();
         let plan = &self.apply.plan;
+        summary.deferred_resources = super::preview_summary::deferred_resources(
+            &application.deferred,
+            &plan.expected_local.values,
+            &plan.effective,
+        );
         summary.categories = super::preview_summary::categories(
             &plan.selection,
             &plan.expected_local.values,
-            &plan.effective,
+            &application.effective,
             &application.deferred,
             &plan.conflicts,
         );
@@ -288,6 +317,23 @@ impl Preview {
                 });
             }
         }
+        summary.needs_setup = application
+            .needs_setup
+            .into_iter()
+            .filter(|issue| plan.selection.includes(&issue.resource.kind))
+            .collect();
+        summary.can_restore = self.migration
+            && self.apply.expected_record.is_none()
+            && self.apply.local.state.0.is_empty()
+            && self.apply.local.pending.is_empty()
+            && summary.resources > 0
+            && summary.local_edits == 0
+            && summary.conflicts.is_empty()
+            && self.macros.as_ref().is_none_or(|m| {
+                m.plan.expected_catalog.macros.is_empty()
+                    && m.plan.expected_state.pending.is_none()
+                    && m.plan.expected_state.replica.is_none()
+            });
         self.presentation = summary;
         Ok(())
     }
@@ -330,6 +376,8 @@ impl Preview {
                 .map_err(|_| invalid())?;
         }
         self.refresh(store, password)?;
+        self.presentation.can_restore = false;
+        self.restored = false;
         Ok(seen.len())
     }
 }
@@ -540,7 +588,17 @@ pub(super) fn preview(
         .all(|branch| {
             branch.replica.values.is_empty() || sources.extensions.contains(&branch.replica)
         });
+    let receipt = digest(
+        &serde_json::to_vec(&(
+            &settings.selection,
+            &sources.signature,
+            macro_preview.as_ref().map(|m| &m.signature),
+        ))
+        .map_err(|_| invalid())?,
+    );
     let mut preview = Preview {
+        restored: view.restore_receipt.as_ref() == Some(&receipt),
+        receipt,
         remote_current: compatibility_current && extensions_current,
         macros: macro_preview,
         migration: !view.record.migration_complete || browser_upgrade,
@@ -633,6 +691,21 @@ pub(super) fn apply_and_publish(
     preview: Preview,
     control: &CloudSyncOperationControl,
 ) -> Result<SyncReport, CloudSyncError> {
+    apply_reviewed(store, settings, options, preview, control, false)
+}
+
+pub(super) fn apply_reviewed(
+    store: &StoreBlockingClient,
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+    preview: Preview,
+    control: &CloudSyncOperationControl,
+    restore: bool,
+) -> Result<SyncReport, CloudSyncError> {
+    if restore && !preview.presentation.can_restore {
+        return Err(CloudSyncError::LocalChangedDuringSync);
+    }
+    let needs_setup = preview.presentation.needs_setup.len();
     if settings.selection.is_empty() {
         return Err(CloudSyncError::Disabled);
     }
@@ -696,12 +769,34 @@ pub(super) fn apply_and_publish(
             .macros
             .as_ref()
             .map_or(0, |macros| macros.plan.conflicts.len());
+    if preview.restored_unchanged() {
+        control.checkpoint()?;
+        super::cloud_sync_v4::record_sync(store);
+        return Ok(SyncReport {
+            restored: false,
+            needs_setup,
+            conflicts,
+            deferred: preview.presentation.deferred,
+            kept: vec![],
+            verified: true,
+            published: false,
+            publication_error: None,
+        });
+    }
     let macro_plan = preview.macros.map(|value| value.plan);
     let key = preview.apply.destination.clone();
     let password = options.master_password.clone();
     control.begin_commit()?;
     let record = store
         .request_fn(StoreDomain::CloudSync, move |store| {
+            if restore {
+                return store.restore_selected_plan(
+                    preview.apply,
+                    password.expose_secret(),
+                    macro_plan.as_ref(),
+                    &preview.receipt,
+                );
+            }
             store.apply_selected_plan_with_macros(
                 preview.apply,
                 password.expose_secret(),
@@ -710,6 +805,19 @@ pub(super) fn apply_and_publish(
         })
         .map_err(store_error)?;
     let deferred = record.deferred.iter().map(field_label).collect();
+    if restore {
+        super::cloud_sync_v4::record_sync(store);
+        return Ok(SyncReport {
+            restored: true,
+            needs_setup,
+            conflicts,
+            deferred,
+            kept: vec![],
+            verified: true,
+            published: false,
+            publication_error: None,
+        });
+    }
     let outcome = super::cloud_sync_provider::with_remote(
         store,
         settings,
@@ -744,6 +852,8 @@ pub(super) fn apply_and_publish(
         },
     );
     let mut report = SyncReport {
+        restored: false,
+        needs_setup,
         conflicts,
         deferred,
         kept: Vec::new(),

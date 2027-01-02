@@ -15,6 +15,29 @@ pub(in crate::features) fn cached_panel_style() -> gpui::StyleRefinement {
 }
 
 impl NyaTermApp {
+    pub(in crate::features::layout) fn sidebar_item_width(&self, item: NavItem) -> f32 {
+        let side = self.panel_side_for_item(item).unwrap_or(PanelSide::Left);
+        let viewport_width = self.shell.viewport_size().0;
+        match side {
+            PanelSide::Left => {
+                let width = self.shell.left_panel_width().clamp(160., 720.);
+                if !cfg!(target_os = "macos") && viewport_width < 1024. {
+                    width.min((viewport_width - 80.).max(120.))
+                } else {
+                    width
+                }
+            }
+            PanelSide::Right => {
+                let width = self.shell.right_panel_width().clamp(200., 720.);
+                if !cfg!(target_os = "macos") && viewport_width < 768. {
+                    width.min((viewport_width - 80.).max(120.))
+                } else {
+                    width
+                }
+            }
+        }
+    }
+
     pub(in crate::features) fn sidebar(
         &mut self,
         draw_shared_edge: bool,

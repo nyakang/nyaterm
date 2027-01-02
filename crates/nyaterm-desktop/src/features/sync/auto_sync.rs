@@ -140,6 +140,37 @@ fn run_auto_sync_inner(
             .unwrap_or_else(|_| state.clone());
         AutoSyncResult::V4(report, Box::new(latest))
     };
+    let checked_unchanged = |summary: &super::cloud_sync_v4::PreviewSummary| {
+        // Unlike a preflight skip, this preview inspected the remote and
+        // found no remaining work. Complete the scheduler's deferred pull
+        // and refresh the UI with the check timestamp persisted by preview.
+        controls.sync.checkpoint()?;
+        let state = store
+            .request_fn(StoreDomain::CloudSync, |database| {
+                database.load_cloud_sync_state()
+            })
+            .map_err(|error| CloudSyncError::LocalStore(error.category().to_string()))?;
+        if !summary.conflicts.is_empty()
+            || !summary.deferred.is_empty()
+            || !summary.needs_setup.is_empty()
+        {
+            // An unchanged document can still have outstanding decisions.
+            return Ok(AutoSyncResult::V4(
+                super::cloud_sync_v4::SyncReport {
+                    restored: false,
+                    needs_setup: summary.needs_setup.len(),
+                    conflicts: summary.conflicts.len(),
+                    deferred: summary.deferred.clone(),
+                    kept: vec![],
+                    verified: true,
+                    published: false,
+                    publication_error: None,
+                },
+                Box::new(state),
+            ));
+        }
+        Ok(AutoSyncResult::UpToDate(Box::new(state)))
+    };
     if super::uses_selected_sync(&settings) {
         if trigger == AutoSyncTrigger::Change && !remote_available {
             let caches = super::io_runtime::CloudSyncIoRuntime::shared().caches(
@@ -157,6 +188,9 @@ fn run_auto_sync_inner(
         }
         let preview =
             super::cloud_sync_selected::preview(store, &settings, &options, &controls.sync)?;
+        if preview.restored_unchanged() {
+            return checked_unchanged(preview.presentation());
+        }
         if preview.migration
             || !pull_safe
             || !settings.auto_pull_remote_changes
@@ -215,33 +249,10 @@ fn run_auto_sync_inner(
             && published
             && preview.apply.local.pending.is_none()
             && (preview.apply.local.deferred.is_empty()
-                || preview.apply.local.applied_generation == preview.apply.generation)
+                || (preview.apply.local.applied_generation == preview.apply.generation
+                    && !preview.presentation().deferred.is_empty()))
         {
-            // Unlike a preflight skip, this preview inspected the remote and
-            // found no remaining work. Complete the scheduler's deferred pull
-            // and refresh the UI with the check timestamp persisted by preview.
-            controls.sync.checkpoint()?;
-            let state = store
-                .request_fn(StoreDomain::CloudSync, |database| {
-                    database.load_cloud_sync_state()
-                })
-                .map_err(|error| CloudSyncError::LocalStore(error.category().to_string()))?;
-            let summary = preview.presentation();
-            if !summary.conflicts.is_empty() || !summary.deferred.is_empty() {
-                // An unchanged document can still have outstanding decisions.
-                return Ok(AutoSyncResult::V4(
-                    super::cloud_sync_v4::SyncReport {
-                        conflicts: summary.conflicts.len(),
-                        deferred: summary.deferred.clone(),
-                        kept: vec![],
-                        verified: true,
-                        published: false,
-                        publication_error: None,
-                    },
-                    Box::new(state),
-                ));
-            }
-            return Ok(AutoSyncResult::UpToDate(Box::new(state)));
+            return checked_unchanged(preview.presentation());
         }
         before_apply()?;
         return super::cloud_sync_v4::apply_and_publish(
@@ -445,14 +456,9 @@ impl NyaTermApp {
                 self.cloud_sync.finish_current(state.as_ref().clone());
             }
             Ok(AutoSyncResult::Synced(sync)) => {
-                let message = match sync.outcome {
-                    nyaterm_core::CloudSyncOutcome::Downloaded => t!("settings.syncPullSuccess"),
-                    nyaterm_core::CloudSyncOutcome::Uploaded => t!("settings.syncPushSuccess"),
-                    _ => t!("settings.syncUpToDate"),
-                }
-                .to_string();
+                let (_, message) = super::cloud_sync_runtime::snapshot_outcome(sync);
                 self.cloud_sync
-                    .complete_job(sync.state.clone(), message.clone());
+                    .finish_snapshot(sync.as_ref().clone(), message.clone());
                 self.shell.set_status(message);
                 if sync.outcome == nyaterm_core::CloudSyncOutcome::Downloaded {
                     self.refresh_store_from_runtime_and_sync_theme(cx);

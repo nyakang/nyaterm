@@ -1,5 +1,6 @@
 //! Explicit cloud data boundary. Portable backups deliberately do not use this projection.
 pub mod ai;
+pub mod dependencies;
 pub mod encryption;
 pub mod keybindings;
 pub mod secrets;

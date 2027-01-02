@@ -114,6 +114,10 @@ impl NyaTermApp {
                 SyncHistoryFilter::Conflict,
                 t!("settings.historyOverviewConflict"),
             ),
+            (
+                SyncHistoryFilter::Partial,
+                t!("settings.syncAttentionFilter"),
+            ),
         ];
         let selected_index = filter_options
             .iter()
@@ -145,12 +149,19 @@ impl NyaTermApp {
             .child(
                 NyaTabs::new("sync-history-filters")
                     .variant(NyaTabsVariant::Segmented)
+                    .fit_width(px(self
+                        .sidebar_item_width(crate::models::NavItem::SyncBackupHistory)
+                        - 24.))
                     .selected_index(selected_index)
-                    .items(
-                        filter_options
-                            .iter()
-                            .map(|(_, label)| NyaTabItem::new(label.clone())),
-                    )
+                    .items(filter_options.iter().map(|(filter, label)| {
+                        NyaTabItem::new(label.clone()).icon(match filter {
+                            SyncHistoryFilter::All => "icons/history.svg",
+                            SyncHistoryFilter::Success => "icons/check.svg",
+                            SyncHistoryFilter::Failed => "icons/close.svg",
+                            SyncHistoryFilter::Conflict => "icons/warning.svg",
+                            SyncHistoryFilter::Partial => "icons/clock.svg",
+                        })
+                    }))
                     .on_select(cx.listener(move |this, index: &usize, window, cx| {
                         if let Some((value, _)) = filter_options.get(*index) {
                             window.focus(&filter_focus, cx);
@@ -512,6 +523,12 @@ impl NyaTermApp {
                         .child(t!("settings.syncBrowserUpgradeNotice")),
                 );
             }
+            if !summary.needs_setup.is_empty() {
+                card = card.child(div().text_color(rgb(palette.warning)).child(t!(
+                    "settings.syncNeedsSetup",
+                    count = summary.needs_setup.len()
+                )));
+            }
             if !summary.deferred.is_empty() {
                 card = card.child(
                     div()
@@ -531,16 +548,27 @@ impl NyaTermApp {
                         .child(t!("settings.applySettingsFirst")),
                 );
             }
-            let primary_action = if has_conflicts {
+            let needs_review = has_conflicts
+                || summary.can_restore
+                || !summary.needs_setup.is_empty()
+                || !summary.deferred.is_empty();
+            let primary_action = if needs_review {
                 div()
                     .debug_selector(|| "sync-history-review".to_string())
                     .child(
-                        NyaButton::new("sync-history-review", t!("settings.syncResolveInSettings"))
-                            .variant(NyaButtonVariant::Primary)
-                            .small()
-                            .full_width()
-                            .disabled(display.running())
-                            .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
+                        NyaButton::new(
+                            "sync-history-review",
+                            if has_conflicts {
+                                t!("settings.syncResolveInSettings")
+                            } else {
+                                t!("settings.syncReview")
+                            },
+                        )
+                        .variant(NyaButtonVariant::Primary)
+                        .small()
+                        .full_width()
+                        .disabled(display.running())
+                        .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
                     )
             } else {
                 div()
@@ -591,7 +619,7 @@ impl NyaTermApp {
                                 ),
                         ),
                 )
-                .when(!has_conflicts, |row| {
+                .when(!needs_review, |row| {
                     row.child(
                         div()
                             .ml_auto()
@@ -768,6 +796,9 @@ mod tests {
             assert!(app.cloud_sync.history().is_empty());
             app.cloud_sync.preview_generation()
         });
+        // The job can finish during run_until_parked after the last frame.
+        // Render the delivered preview before inspecting its hit targets.
+        draw(cx);
         assert!(cx.debug_bounds("sync-history-preview-card").is_some());
         assert!(cx.debug_bounds("sync-history-apply").is_some());
         click_action(cx, "sync-history-sync-now");
@@ -1150,6 +1181,10 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, dir.path());
+        app.update(&mut cx, |app, _| {
+            app.cloud_sync
+                .filter_history(crate::features::sync::SyncHistoryFilter::Partial);
+        });
         let host_app = app.clone();
         let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
@@ -1157,23 +1192,20 @@ mod tests {
         });
         draw(cx);
         let bounds = cx.debug_bounds("sync-history-filter-keyboard").unwrap();
-        // The four segmented tabs share the available width equally.
+        // The bar fits labels or icons depending on the locale and available width.
         cx.simulate_click(
-            gpui::point(
-                bounds.origin.x + bounds.size.width * 0.625,
-                bounds.center().y,
-            ),
+            gpui::point(bounds.origin.x + bounds.size.width * 0.1, bounds.center().y),
             Modifiers::default(),
         );
         draw(cx);
         cx.update(|_, cx| {
             assert_eq!(
                 app.read(cx).cloud_sync.history_filter(),
-                crate::features::sync::SyncHistoryFilter::Failed
+                crate::features::sync::SyncHistoryFilter::All
             );
             app.update(cx, |app, _| app.cloud_sync.show_more_history());
         });
-        cx.simulate_keystrokes("right");
+        cx.simulate_keystrokes("right right right");
         draw(cx);
         cx.update(|_, cx| {
             assert_eq!(
@@ -1182,7 +1214,15 @@ mod tests {
             );
             assert_eq!(app.read(cx).cloud_sync.history_visible_limit(), 20);
         });
-        cx.simulate_keystrokes("home right end left");
+        cx.simulate_keystrokes("home right end");
+        draw(cx);
+        cx.update(|_, cx| {
+            assert_eq!(
+                app.read(cx).cloud_sync.history_filter(),
+                crate::features::sync::SyncHistoryFilter::Partial
+            )
+        });
+        cx.simulate_keystrokes("left left");
         draw(cx);
         cx.update(|_, cx| {
             assert_eq!(

@@ -334,9 +334,21 @@ pub(crate) fn saved_connection_row(
                 }
             }));
     }
-    let details_rows: Arc<[ConnectionDetailRow]> =
-        connection_detail_rows(&connection, &snapshot.connections_by_id).into();
-    let share_text = connection_share_text(&connection, &details_rows);
+    let mut details = connection_detail_rows(&connection, &snapshot.connections_by_id);
+    let share_text = connection_share_text(&connection, &details);
+    let warning = snapshot.warnings.get(&connection.id);
+    if let Some(message) = warning {
+        details.insert(
+            0,
+            ConnectionDetailRow {
+                label: "⚠".into(),
+                value: message.clone(),
+                copy_value: None,
+                multiline: true,
+            },
+        );
+    }
+    let details_rows: Arc<[ConnectionDetailRow]> = details.into();
     let drop_position = snapshot
         .drop_position_for_kind_target(ConnectionDragKind::Connection, Some(&connection.id));
     let show_before = drop_position == Some(ConnectionDropPosition::Before);
@@ -346,7 +358,11 @@ pub(crate) fn saved_connection_row(
     crate::rows::saved_connection_row_with_metrics(
         crate::rows::ConnectionRow {
             id: connection.id.clone(),
-            name: connection.name.clone(),
+            name: if warning.is_some() {
+                format!("⚠ {}", connection.name)
+            } else {
+                connection.name.clone()
+            },
             tags: connection.tags.clone(),
             depth,
             palette,

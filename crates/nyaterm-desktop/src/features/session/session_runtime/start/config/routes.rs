@@ -192,6 +192,17 @@ pub(in crate::features::session::session_runtime::start) fn load_proxy_config_wi
         .into_iter()
         .find(|proxy| proxy.id == proxy_id)
         .ok_or_else(|| format!("Proxy '{proxy_id}' was not found"))?;
+    if let Some(id) = proxy.password_id.clone().filter(|id| !id.is_empty()) {
+        let exists = context
+            .store
+            .request_fn(StoreDomain::Security, move |store| {
+                Ok(store.load_password_by_id(&id)?.is_some())
+            })
+            .map_err(|error| error.to_string())?;
+        if !exists {
+            return Err(nyaterm_i18n::t!("settings.syncMissingAccount").to_string());
+        }
+    }
     let protocol = match proxy.protocol.as_str() {
         "http" | "proxycommand" => proxy.protocol,
         _ => "socks5".to_string(),

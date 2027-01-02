@@ -7,6 +7,38 @@ use nyaterm_sync::engine::SyncConflict;
 
 use super::cloud_sync_v4::CategorySummary;
 
+/// Only names from non-secret catalogs are suitable for the review list.
+/// Keep raw field identities separately for the opt-in technical details.
+pub(super) fn deferred_resources(
+    fields: &[SyncFieldId],
+    before: &SyncValues,
+    desired: &SyncValues,
+) -> Vec<(CloudSyncCategory, Option<String>)> {
+    fields
+        .iter()
+        .map(|field| &field.resource)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|resource| {
+            let category = CloudSyncCategory::for_kind(&resource.kind)?;
+            let name = if category.default_enabled() {
+                let key = SyncFieldId::new(resource.clone(), "name").key();
+                before
+                    .get(&key)
+                    .or_else(|| desired.get(&key))
+                    .and_then(|v| v.decode().ok())
+                    .and_then(|v| {
+                        v.as_str()
+                            .map(|s| s.chars().filter(|c| !c.is_control()).take(120).collect())
+                    })
+            } else {
+                None
+            };
+            Some((category, name))
+        })
+        .collect()
+}
+
 fn changed_resources(before: &SyncValues, after: &SyncValues) -> BTreeSet<SyncResourceId> {
     before
         .keys()

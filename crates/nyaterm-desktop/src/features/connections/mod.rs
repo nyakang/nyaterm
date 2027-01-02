@@ -3,6 +3,7 @@ mod catalog;
 mod connection_import_runtime;
 mod connection_runtime;
 mod custom_icons;
+mod dependencies;
 mod export_wizard;
 mod interaction;
 mod session_export;

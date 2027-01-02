@@ -324,6 +324,9 @@ impl NyaTermApp {
                 connection_id
             ));
         };
+        if let Some(message) = self.connection_dependency_warning(&connection) {
+            return Err(message);
+        }
         let Some(mode) = tunnel_mode(&tunnel) else {
             return Err(format!(
                 "tunnel {} mode '{}' is not native yet",

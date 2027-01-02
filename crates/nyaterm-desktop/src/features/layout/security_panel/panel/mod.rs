@@ -4,7 +4,7 @@ use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, div, prelude::*, px}
 use nyaterm_ui::{NyaScrollable, NyaTabItem, NyaTabs};
 
 use crate::features::NyaTermApp;
-use crate::models::{NavItem, PanelSide, SecurityAuthTab};
+use crate::models::{NavItem, SecurityAuthTab};
 
 mod credentials;
 mod drag;
@@ -41,7 +41,7 @@ impl NyaTermApp {
         }
         .overflow_y_scrollbar();
 
-        let panel_width = self.security_panel_width();
+        let panel_width = self.sidebar_item_width(NavItem::SecurityAuth);
         let tabs_width = (panel_width - SECURITY_LIST_HORIZONTAL_PADDING).max(1.);
         let tabs = NyaTabs::new("security-auth-tabs")
             .fit_width(px(tabs_width))
@@ -98,32 +98,7 @@ impl NyaTermApp {
     }
 
     fn security_list_compact(&self) -> bool {
-        security_list_compact_for_panel_width(self.security_panel_width())
-    }
-
-    fn security_panel_width(&self) -> f32 {
-        let side = self
-            .panel_side_for_item(NavItem::SecurityAuth)
-            .unwrap_or(PanelSide::Left);
-        let viewport_width = self.shell.viewport_size().0;
-        match side {
-            PanelSide::Left => {
-                let width = self.shell.left_panel_width().clamp(160., 720.);
-                if !cfg!(target_os = "macos") && viewport_width < 1024. {
-                    width.min((viewport_width - 80.).max(120.))
-                } else {
-                    width
-                }
-            }
-            PanelSide::Right => {
-                let width = self.shell.right_panel_width().clamp(200., 720.);
-                if !cfg!(target_os = "macos") && viewport_width < 768. {
-                    width.min((viewport_width - 80.).max(120.))
-                } else {
-                    width
-                }
-            }
-        }
+        security_list_compact_for_panel_width(self.sidebar_item_width(NavItem::SecurityAuth))
     }
 }
 
