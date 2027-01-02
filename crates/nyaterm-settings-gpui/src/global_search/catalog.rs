@@ -685,6 +685,22 @@ pub const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
+        key: "settings.dockerRelayEnable",
+        description: Some("settings.dockerRelayDesc"),
+        parent: "settings.dockerRelay",
+        anchor: None,
+        aliases: "docker relay ssh",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.dockerRelayProxy",
+        description: None,
+        parent: "settings.dockerRelay",
+        anchor: None,
+        aliases: "docker relay proxy http https socks5 tun",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
         key: "settings.defaultEncoding",
         description: None,
         parent: "settings.interactionEncoding",
@@ -1738,6 +1754,14 @@ pub const DEFINITIONS: &[Definition] = &[
         parent: "__page__",
         anchor: None,
         aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.dockerRelay",
+        description: Some("settings.dockerRelayDesc"),
+        parent: "__page__",
+        anchor: None,
+        aliases: "docker relay ssh",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,

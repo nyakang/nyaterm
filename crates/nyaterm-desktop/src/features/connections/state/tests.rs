@@ -2329,6 +2329,7 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         backspace_mode: "del".to_string(),
         encoding: "global".to_string(),
         allow_short_rsa_host_keys: false,
+        docker_relay_enabled: false,
         ssh_compatibility_mode: false,
         ssh_profile: Default::default(),
         terminal_type: None,

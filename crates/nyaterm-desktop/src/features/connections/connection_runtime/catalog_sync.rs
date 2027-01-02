@@ -18,6 +18,9 @@ impl NyaTermApp {
         sessions: SessionsConfig,
         cx: &mut gpui::Context<Self>,
     ) {
+        self.session
+            .relay_policy
+            .refresh_servers(&sessions.connections);
         self.update_custom_icons(sessions.custom_icons, cx);
         self.connection_state
             .replace_loaded(sessions.connections, sessions.groups);

@@ -179,6 +179,31 @@ fn skill_search_reveals_management_and_auto_match_in_ai_rules(cx: &mut TestAppCo
 }
 
 #[test]
+fn docker_relay_search_opens_the_terminal_proxy_field() {
+    let dir = TestConfigDir::new("nyaterm-settings-relay-search");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, host, ref mut cx) = setup(&mut cx, &dir);
+    let panel = host.read_with(cx, |host, _| host.panel.clone());
+    enter_query(&panel, "docker proxy", cx);
+    let id = SettingsItemId::new(SettingsTab::TerminalGeneral, "settings.dockerRelayProxy");
+    choose(&panel, id, cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.shell.settings_active_tab(),
+            SettingsTab::TerminalGeneral
+        );
+        assert!(
+            app.existing_text_input("settings.docker-relay.proxy")
+                .is_some()
+        );
+    });
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.search.highlighted, Some(id))
+    });
+}
+
+#[test]
 fn global_search_reveals_deep_font_setting_without_modifying_the_draft() {
     let dir = TestConfigDir::new("nyaterm-settings-global-search-jump");
     let mut cx = TestAppContext::single();

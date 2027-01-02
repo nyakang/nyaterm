@@ -234,6 +234,33 @@ fn mcp_approval_initial_keyboard_focus_denies_and_restores_the_previous_focus() 
 }
 
 #[test]
+fn docker_relay_mcp_notice_keeps_the_original_command_copyable() {
+    let directory = TestConfigDir::new("nyaterm-mcp-sudo-pull");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
+    let command = "sudo docker pull alpine";
+    let _reply = queue(&app, vcx, "sudo-pull", command, false);
+    draw(vcx);
+    assert!(vcx.debug_bounds("mcp-sudo-pull-notice").is_some());
+    assert!(vcx.debug_bounds("mcp-approval-once").is_some());
+    assert!(vcx.debug_bounds("mcp-approval-session").is_none());
+    vcx.update(|_, cx| {
+        let text = app
+            .read(cx)
+            .mcp
+            .approval_dialog
+            .current
+            .as_ref()
+            .unwrap()
+            .text
+            .clone();
+        text.select_all(cx);
+        assert_eq!(text.selected_text(cx), command);
+    });
+}
+
+#[test]
 fn mcp_approval_full_script_is_copyable_and_the_footer_stays_inside_a_small_viewport() {
     let directory = TestConfigDir::new("nyaterm-mcp-approval-long-script");
     let mut cx = TestAppContext::single();

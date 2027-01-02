@@ -24,10 +24,28 @@ pub(super) struct AuthorizedRequest {
 }
 
 impl NyaTermApp {
+    fn is_sudo_pull(request: &CapabilityRequest) -> bool {
+        matches!(
+            request.tool.as_str(),
+            tool::TERMINAL_EXECUTE | tool::TERMINAL_START
+        ) && request
+            .arguments
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(nyaterm_core::docker_command::needs_sudo_approval)
+    }
+
     pub(in crate::features) fn assess_capability_request_risk(
         &self,
         request: &CapabilityRequest,
     ) -> Option<RiskAssessment> {
+        if Self::is_sudo_pull(request) {
+            return Some(RiskAssessment {
+                level: RiskLevel::Critical,
+                reason: nyaterm_core::docker_command::SUDO_NOTICE.to_owned(),
+                auto_executable: false,
+            });
+        }
         // Only the legacy local background executor selects a fixed shell. SSH
         // exec uses the remote login shell, and an interactive PTY can have entered
         // a nested shell. Neither the configured profile nor tool arguments prove
@@ -239,6 +257,7 @@ impl NyaTermApp {
             .filter(|_| operation == Some(Operation::Commands))
             .and_then(Rule::command_mode);
         let mut assessment = self.assess_capability_request_risk(&request);
+        let sudo_pull = Self::is_sudo_pull(&request);
         if saved_target.is_some()
             && request
                 .terminal_plan
@@ -329,7 +348,9 @@ impl NyaTermApp {
                 .get("jobId")
                 .and_then(Value::as_str)
                 .is_some_and(|id| self.mcp.capabilities.terminal_executions.stop_requested(id));
-        let policy = if repeated_stop
+        let policy = if sudo_pull && !known_operation && policy != PolicyDecision::Deny {
+            PolicyDecision::RequireApproval
+        } else if repeated_stop
             && !force_confirmation
             && matches!(policy, PolicyDecision::RequireApproval)
         {
@@ -399,6 +420,11 @@ impl NyaTermApp {
                         target: mcp_request_target(&request),
                         parameter_summary: {
                             let summary = mcp_parameter_summary(&request.tool, &request.arguments);
+                            let summary = if sudo_pull {
+                                format!("{summary} · {}", nyaterm_core::docker_command::SUDO_NOTICE)
+                            } else {
+                                summary
+                            };
                             match request.terminal_plan {
                                 Some(plan) if saved_target.is_some() && !plan.policy.background => {
                                     format!("{summary} · inline terminal (reuse or open)")

@@ -69,6 +69,40 @@ fn edited(connection: SavedConnection) -> SavedConnection {
 }
 
 #[test]
+fn docker_relay_switch_survives_edits_without_changing_other_connections() {
+    let root = TestTempDir::new("nyaterm-relay-editor");
+    let store = ConnectionStore::open(&root).unwrap();
+    for id in ["first", "second"] {
+        store.save_connection(&connection(id, None, 0)).unwrap();
+    }
+    for enabled in [true, false] {
+        let saved = store.get_connection("first").unwrap().unwrap();
+        let mut editor = connection_editor_from_saved(saved, false);
+        assert_ne!(editor.docker_relay_enabled, enabled);
+        editor.docker_relay_enabled = enabled;
+        let built = build_saved_connection_from_editor(&editor).unwrap();
+        save_editor_connection(&store, built, None, Some(ConnectionPasswordEdit::Keep)).unwrap();
+        assert_eq!(
+            store
+                .get_connection("first")
+                .unwrap()
+                .unwrap()
+                .extensions
+                .docker_relay_enabled(),
+            enabled
+        );
+        assert!(
+            !store
+                .get_connection("second")
+                .unwrap()
+                .unwrap()
+                .extensions
+                .docker_relay_enabled()
+        );
+    }
+}
+
+#[test]
 fn telnet_network_settings_survive_edit_save_reload_and_raw_tcp_changes() {
     let root = TestTempDir::new("nyaterm-telnet-network");
     let store = ConnectionStore::open(&root).unwrap();

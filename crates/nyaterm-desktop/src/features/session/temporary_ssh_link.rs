@@ -413,6 +413,7 @@ impl NyaTermApp {
             x11_forwarding: false,
             x11_display: String::new(),
             x11_provider: None,
+            docker_relay: None,
             x11_connection: None,
             encoding: self.settings.summary().interaction_default_encoding.clone(),
             ssh_algorithms: None,

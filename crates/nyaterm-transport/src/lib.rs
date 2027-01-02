@@ -121,6 +121,7 @@ mod tunnel;
 pub mod tunnel_batch;
 mod x11;
 
+pub use ssh_connection::RemoteUnixListener;
 pub use tunnel::{
     SshTunnelConfig, SshTunnelInfo, SshTunnelManager, SshTunnelMode, SshTunnelStatus,
 };
@@ -143,11 +144,11 @@ pub use environment::{
 };
 pub use local_shell_integration::wsl_distro_from_launcher;
 pub use session_config::{
-    LocalSessionConfig, SerialPortInfo, SerialPortTransport, SerialSessionConfig,
-    SftpCwdFollowMode, SftpSettings, SshAgentEndpoint, SshAgentForwardingConfig,
-    SshAgentForwardingPolicy, SshAgentForwardingSources, SshAgentPrompt, SshAgentPromptAction,
-    SshAgentPromptPhase, SshAgentPromptProvider, SshAgentPromptRequest, SshAgentStoredKey,
-    SshAgentStoredKeyProvider, SshAgentStoredKeySnapshot, SshAlgorithmMode,
+    DockerRelayBinding, DockerShellEndpoint, LocalSessionConfig, SerialPortInfo,
+    SerialPortTransport, SerialSessionConfig, SftpCwdFollowMode, SftpSettings, SshAgentEndpoint,
+    SshAgentForwardingConfig, SshAgentForwardingPolicy, SshAgentForwardingSources, SshAgentPrompt,
+    SshAgentPromptAction, SshAgentPromptPhase, SshAgentPromptProvider, SshAgentPromptRequest,
+    SshAgentStoredKey, SshAgentStoredKeyProvider, SshAgentStoredKeySnapshot, SshAlgorithmMode,
     SshAlgorithmPreferences, SshCredentialPrompt, SshCredentialPromptKind,
     SshCredentialPromptReason, SshCredentialProvider, SshHostKey, SshHostKeyDecision,
     SshHostKeyVerifier, SshKeyAuthConfig, SshKeyboardInteractivePrompt,

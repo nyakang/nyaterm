@@ -652,8 +652,15 @@ fn ai_agent_job_output(
         .ok_or_else(|| "Agent returned execute_command without a command".to_string())?;
     let target = resolve_ai_terminal_target(request, parsed.target_terminal_session_id.as_deref())
         .map_err(|error| error.to_string())?;
-    let assessment = assess_agent_command_risk(&parsed, command);
-    let (decision, approval_note) = decide_agent_command_execution(settings, &assessment);
+    let mut assessment = assess_agent_command_risk(&parsed, command);
+    let (decision, approval_note) = if nyaterm_core::docker_command::needs_sudo_approval(command) {
+        let notice = nyaterm_core::docker_command::SUDO_NOTICE.to_owned();
+        assessment.effective_risk = nyaterm_core::ai::RiskLevel::Critical;
+        assessment.risk_reason = Some(notice.clone());
+        (AgentApprovalDecision::NeedsApproval, Some(notice))
+    } else {
+        decide_agent_command_execution(settings, &assessment)
+    };
     let explanation = if parsed.thought.trim().is_empty() {
         "Agent requested command execution".to_string()
     } else {
@@ -774,6 +781,27 @@ mod tests {
             name: "execute_command".to_string(),
             arguments,
         }
+    }
+
+    #[test]
+    fn agent_job_requires_approval_for_sudo_pull_even_in_auto() {
+        let settings = AiSettings {
+            agent_command_execution_mode: nyaterm_core::AgentCommandExecutionMode::Auto,
+            ..Default::default()
+        };
+        let mut tool = execute_tool(Some("terminal-b"));
+        tool.arguments["command"] = serde_json::json!("sudo docker pull alpine");
+        let output =
+            ai_agent_job_output(&settings, &request(), String::new(), None, vec![tool]).unwrap();
+        assert!(!output.auto_execute_first);
+        assert_eq!(
+            output.command_cards[0].risk_level,
+            Some(nyaterm_core::ai::RiskLevel::Critical)
+        );
+        assert_eq!(
+            output.approval_note.as_deref(),
+            Some(nyaterm_core::docker_command::SUDO_NOTICE)
+        );
     }
 
     #[test]
