@@ -1895,27 +1895,43 @@ impl ImportWizard {
 
     /// Tick or untick one written session on the result page.
     pub(in crate::features) fn toggle_result_row(&mut self, record_id: &str, selected: bool) {
+        if self.phase != WizardPhase::Done {
+            return;
+        }
         if selected {
-            self.result_selection.insert(record_id.to_string());
+            if self.outcomes.iter().any(|outcome| {
+                outcome.target == ImportOutcomeTarget::Connection
+                    && matches!(&outcome.result,
+                        ImportOutcomeResult::Created { id }
+                        | ImportOutcomeResult::Merged { id }
+                        | ImportOutcomeResult::Replaced { id } if id == record_id)
+            }) {
+                self.result_selection.insert(record_id.to_string());
+            }
         } else {
             self.result_selection.remove(record_id);
         }
     }
 
-    /// Tick every selectable row in `visible`, or clear the whole selection.
+    /// Change only visible selectable rows, preserving choices hidden by filters.
     pub(in crate::features) fn set_result_all(
         &mut self,
         selected: bool,
         visible: &[WizardResultRow],
     ) {
-        self.result_selection.clear();
-        if selected {
-            self.result_selection.extend(
-                visible
-                    .iter()
-                    .filter(|row| row.is_selectable())
-                    .filter_map(|row| row.record_id.clone()),
-            );
+        if self.phase != WizardPhase::Done {
+            return;
+        }
+        for id in visible
+            .iter()
+            .filter(|row| row.is_selectable())
+            .filter_map(|row| row.record_id.as_ref())
+        {
+            if selected {
+                self.result_selection.insert(id.clone());
+            } else {
+                self.result_selection.remove(id);
+            }
         }
     }
 
@@ -2745,6 +2761,82 @@ mod tests {
         assert_eq!(rows[0].outcome, WizardOutcomeKind::Ignored);
         assert_eq!(rows[0].reason, WizardResultReason::ReusedExisting);
         assert_eq!(wizard.result_counts(), (0, 1, 0));
+    }
+
+    fn finished_result_wizard() -> ImportWizard {
+        let mut wizard = wizard(3);
+        wizard.phase = WizardPhase::Done;
+        wizard.outcomes = vec![
+            ImportOutcome {
+                target: ImportOutcomeTarget::Connection,
+                index: 0,
+                name: "created".into(),
+                result: ImportOutcomeResult::Created { id: "new".into() },
+            },
+            ImportOutcome {
+                target: ImportOutcomeTarget::Connection,
+                index: 1,
+                name: "merged".into(),
+                result: ImportOutcomeResult::Merged {
+                    id: "existing".into(),
+                },
+            },
+            ImportOutcome {
+                target: ImportOutcomeTarget::Connection,
+                index: 2,
+                name: "replaced".into(),
+                result: ImportOutcomeResult::Replaced {
+                    id: "replaced".into(),
+                },
+            },
+            ImportOutcome {
+                target: ImportOutcomeTarget::Account,
+                index: 0,
+                name: "account".into(),
+                result: ImportOutcomeResult::Created {
+                    id: "account".into(),
+                },
+            },
+        ];
+        wizard
+    }
+
+    #[test]
+    fn result_selection_accepts_only_written_connections_after_completion() {
+        let mut wizard = finished_result_wizard();
+        for id in ["new", "existing", "replaced", "account", "unknown"] {
+            wizard.toggle_result_row(id, true);
+        }
+        assert_eq!(
+            wizard.result_selected_ids(),
+            ["existing", "new", "replaced"]
+        );
+        wizard.toggle_result_row("existing", false);
+        assert_eq!(wizard.result_selected_ids(), ["new", "replaced"]);
+        wizard.begin_commit();
+        wizard.toggle_result_row("new", true);
+        assert!(wizard.result_selected_ids().is_empty());
+    }
+
+    #[test]
+    fn result_select_all_changes_only_visible_connections_and_preserves_hidden_choices() {
+        let mut wizard = finished_result_wizard();
+        wizard.toggle_result_row("new", true);
+        let rows = wizard.result_rows();
+        let visible = &rows[1..2];
+        wizard.set_result_all(true, visible);
+        assert_eq!(wizard.result_selected_ids(), ["existing", "new"]);
+        wizard.set_result_all(false, visible);
+        assert_eq!(wizard.result_selected_ids(), ["new"]);
+
+        wizard.set_result_bucket(ResultBucket::Accounts);
+        let accounts = wizard.result_view_rows();
+        wizard.set_result_all(true, &accounts);
+        wizard.set_result_all(false, &accounts);
+        wizard.set_result_all(false, &[]);
+        assert_eq!(wizard.result_selected_ids(), ["new"]);
+        wizard.clear_result_filter();
+        assert_eq!(wizard.result_selected_ids(), ["new"]);
     }
 
     #[test]

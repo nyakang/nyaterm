@@ -265,6 +265,90 @@ fn closing_during_commit_keeps_the_slot_until_completion_and_refreshes_the_catal
     shutdown(cx, &app);
 }
 
+#[test]
+fn open_in_assets_refreshes_new_ids_and_replaces_selection_and_hidden_filters() {
+    use nyaterm_connections_gpui::import_wizard::ImportWizardAction;
+    use nyaterm_core::AssetFilterKey;
+    use nyaterm_ui::NyaSelectEvent;
+
+    let dir = TestTempDir::new("nyaterm-import-assets-handoff");
+    let cx = &mut TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(cx);
+    let (app, panel) = review(cx, &dir);
+    cx.update_entity(&panel, |_, cx| cx.emit(ImportWizardEvent::Submit));
+    wait_for(cx, |cx| {
+        cx.update_entity(&panel, |panel, _| panel.wizard.phase == WizardPhase::Done)
+    });
+    let id = cx.update_entity(&panel, |panel, cx| {
+        let id = panel
+            .wizard
+            .result_rows()
+            .into_iter()
+            .find(|row| row.is_selectable())
+            .unwrap()
+            .record_id
+            .unwrap();
+        panel.handle_action(ImportWizardAction::ToggleResultRow(id.clone(), true), cx);
+        id
+    });
+    // Force the state seen when the user clicks before the catalog refresh
+    // completes, including an old selection hidden by the asset view controls.
+    let (search, group) = cx.update_entity(&app, |app, _| {
+        app.connection_state.replace_loaded(Vec::new(), Vec::new());
+        app.start_workspace
+            .toggle_asset_selection("previous-selection");
+        app.start_workspace
+            .toggle_filter(AssetFilterKey::Tag("other".into()));
+        (
+            app.start_workspace.search_field(),
+            app.start_workspace.group_select(),
+        )
+    });
+    cx.update_entity(&search, |search, cx| search.set_content("unrelated", cx));
+    cx.update_entity(&group, |_, cx| {
+        cx.emit(NyaSelectEvent::Changed(Some("another-group".into())));
+    });
+    cx.update_entity(&panel, |_, cx| cx.emit(ImportWizardEvent::OpenInAssets));
+    wait_for(cx, |cx| {
+        cx.update_entity(&app, |app, _| {
+            app.connection_state.import_wizard().is_none()
+        })
+    });
+    cx.update_entity(&app, |app, cx| {
+        assert!(app.assets_tab_is_open());
+        assert!(app.connection_state.connection_by_id(&id).is_some());
+        assert_eq!(app.start_workspace.selected_asset_ids(), [id]);
+        assert!(app.start_workspace.filters().is_empty());
+        assert!(app.start_workspace.selected_group_id().is_none());
+        assert!(search.read(cx).value(cx).is_empty());
+        assert_eq!(group.read(cx).selected_value(), Some(""));
+    });
+    shutdown(cx, &app);
+}
+
+#[test]
+fn open_in_assets_requires_completion_and_a_nonempty_selection() {
+    let dir = TestTempDir::new("nyaterm-import-assets-guard");
+    let cx = &mut TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(cx);
+    let (app, panel) = review(cx, &dir);
+    cx.update_entity(&panel, |_, cx| cx.emit(ImportWizardEvent::OpenInAssets));
+    cx.update_entity(&app, |app, _| {
+        assert_eq!(app.connection_state.import_wizard(), Some(&panel));
+        assert!(!app.assets_tab_is_open());
+    });
+    cx.update_entity(&panel, |_, cx| cx.emit(ImportWizardEvent::Submit));
+    wait_for(cx, |cx| {
+        cx.update_entity(&panel, |panel, _| panel.wizard.phase == WizardPhase::Done)
+    });
+    cx.update_entity(&panel, |_, cx| cx.emit(ImportWizardEvent::OpenInAssets));
+    cx.update_entity(&app, |app, _| {
+        assert_eq!(app.connection_state.import_wizard(), Some(&panel));
+        assert!(!app.assets_tab_is_open());
+    });
+    shutdown(cx, &app);
+}
+
 #[gpui::test]
 fn unrelated_app_notifications_do_not_repaint_the_wizard(cx: &mut TestAppContext) {
     let dir = TestTempDir::new("nyaterm-import-panel-paint");

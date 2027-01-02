@@ -1021,6 +1021,7 @@ impl NyaTermApp {
         labels: AssetDisplayLabels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.start_workspace.reveal_selected_asset();
         let palette = self.theme_palette();
         let widths = AssetColumn::ALL.map(|column| self.start_workspace.column_width(column));
         let min_table_width = self.start_workspace.table_width();
@@ -1435,12 +1436,16 @@ impl NyaTermApp {
                 let Some(app) = tracked_app.upgrade() else {
                     return;
                 };
-                if app.read(cx).start_workspace.card_columns() == next_columns {
+                if app.read(cx).start_workspace.card_columns() == next_columns
+                    && !app.read(cx).start_workspace.asset_reveal_pending()
+                {
                     return;
                 }
                 cx.defer(move |cx| {
                     app.update(cx, |this, cx| {
-                        if this.start_workspace.set_card_columns(next_columns) {
+                        let resized = this.start_workspace.set_card_columns(next_columns);
+                        let revealed = this.start_workspace.reveal_selected_asset();
+                        if resized || revealed {
                             cx.notify();
                         }
                     });
