@@ -1,4 +1,4 @@
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{
     Engine,
     engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
@@ -20,6 +20,15 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use tokio::{task::JoinSet, time::timeout};
 use zeroize::Zeroizing;
+
+#[derive(Debug)]
+pub struct ForwardFailed;
+
+impl std::fmt::Display for ForwardFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Docker Relay forwarding failed")
+    }
+}
 
 pub struct ApiProxy {
     path: String,
@@ -63,6 +72,12 @@ impl ApiProxy {
             ssh.same_connection(&coordinator.ssh),
             "stale SSH connection"
         );
+        // Setup is already on a blocking worker. Publish Ready only once
+        // both reverse forwards have been acknowledged.
+        let warm = coordinator.clone();
+        ssh.block_on(async move { warm.registry().await.map(|_| ()) })
+            .context(ForwardFailed)?;
+        ensure!(coordinator.relay_enabled(), "relay retired");
         // A sudo-only account cannot probe /version. Ordinary Docker requests
         // still connect to the Engine with the SSH user's own permissions.
         let dir = format!("/tmp/nyaterm-{}", uuid::Uuid::new_v4().simple());
@@ -82,13 +97,15 @@ impl ApiProxy {
         };
         let remote = ssh.clone();
         let requested = path.clone();
-        let mut listener = ssh.block_on(async move {
-            timeout(
-                Duration::from_secs(12),
-                remote.forward_unix_socket(requested),
-            )
-            .await?
-        })?;
+        let mut listener = ssh
+            .block_on(async move {
+                timeout(
+                    Duration::from_secs(12),
+                    remote.forward_unix_socket(requested),
+                )
+                .await?
+            })
+            .context(ForwardFailed)?;
         let checked=target.run_raw(format!("test -S {path} && test ! -L {path} && chmod 600 -- {path} && test \"$(stat -c %u {path})\" = \"$(id -u)\""),None,Duration::from_secs(10))?;
         ensure!(
             checked.exit_status == Some(0),
@@ -96,59 +113,38 @@ impl ApiProxy {
         );
         let stop = CancellationToken::new();
         let engine = coordinator.socket.clone();
-        // Prepare the reverse tunnel in parallel with SSH shell activation.
-        // The first pull shares the same lock and retries setup if prewarming failed.
-        let warm = coordinator.clone();
-        let cancelled = stop.clone();
-        ssh.runtime_handle().spawn(async move {
-            tokio::select! {
-                _ = cancelled.cancelled() => {}
-                result = warm.registry() => {
-                    if result.is_err() {
-                        tracing::warn!("Docker Relay tunnel preparation failed");
-                    }
-                }
-            }
-        });
         let current = Arc::downgrade(&coordinator);
         let finished = CancellationToken::new();
         let done = finished.clone().drop_guard();
         let shutdown = stop.child_token();
         let drain = CancellationToken::new();
         let draining = drain.clone();
-        ssh.runtime_handle().spawn(async move{
+        ssh.runtime_handle().spawn(async move {
             let _done = done;
-            let mut jobs=JoinSet::new();
-            loop{
-                tokio::select!{
-                    _=shutdown.cancelled()=>break,
-                    _=draining.cancelled()=>break,
-                    _=jobs.join_next(),if !jobs.is_empty()=>{},
-                    channel=listener.accept(),if jobs.len()<32=>{
-                        let Some(channel)=channel else{break};
-                        let coordinator=coordinator.clone();
-                        let token=shutdown.clone();
-                        jobs.spawn(async move{
-                            let service=service_fn(move|request|{
-                                let coordinator=coordinator.clone();
-                                let token=token.clone();
-                                async move{
-                                    let result=dispatch(request,coordinator,token).await;
-                                    Ok::<_,Infallible>(result.unwrap_or_else(|_|answer(502,r#"{"message":"Docker Relay API unavailable"}"#)))
-                                }
-                            });
-                            let _=server::Builder::new().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(Duration::from_secs(20)).serve_connection(TokioIo::new(channel),service).with_upgrades().await;
-                        });
+            let mut jobs = JoinSet::new();
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = shutdown.cancelled() => break,
+                    _ = draining.cancelled() => break,
+                    _ = jobs.join_next(), if !jobs.is_empty() => (),
+                    channel = listener.accept(), if jobs.len() < 32 => {
+                        let Some(channel) = channel else { break };
+                        let coordinator = coordinator.clone();
+                        let token = shutdown.clone();
+                        jobs.spawn(serve_api(channel, draining.clone(), move |request| {
+                            dispatch(request, coordinator.clone(), token.clone())
+                        }));
                     }
                 }
             }
-            let _=timeout(Duration::from_secs(10),listener.close()).await;
+            let _ = timeout(Duration::from_secs(10), listener.close()).await;
             tokio::task::spawn_blocking(move || drop(owner));
-            if draining.is_cancelled(){
-                while !jobs.is_empty(){
+            if draining.is_cancelled() {
+                while !jobs.is_empty() {
                     tokio::select! {
-                        _=shutdown.cancelled()=>break,
-                        _=jobs.join_next()=>{}
+                        _ = shutdown.cancelled() => break,
+                        _ = jobs.join_next() => ()
                     }
                 }
             }
@@ -165,6 +161,37 @@ impl ApiProxy {
         })
     }
 }
+async fn serve_api<S, F, Fut>(stream: S, drain: CancellationToken, handler: F)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    F: Fn(Request<Incoming>) -> Fut,
+    Fut: Future<Output = Result<Response<Body>>>,
+{
+    let service = service_fn(|request| async {
+        let response = if drain.is_cancelled() {
+            answer(503, r#"{"message":"Docker Relay retired"}"#)
+        } else {
+            handler(request)
+                .await
+                .unwrap_or_else(|_| answer(502, r#"{"message":"Docker Relay API unavailable"}"#))
+        };
+        Ok::<_, Infallible>(response)
+    });
+    let connection = server::Builder::new()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(20))
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades();
+    tokio::pin!(connection);
+    tokio::select! {
+        _ = drain.cancelled() => {
+            connection.as_mut().graceful_shutdown();
+            let _ = connection.await;
+        }
+        _ = &mut connection => (),
+    }
+}
+
 impl Drop for ApiProxy {
     fn drop(&mut self) {
         self.stop.cancel();
@@ -328,6 +355,9 @@ async fn dispatch(
 
     stop: CancellationToken,
 ) -> Result<Response<Body>> {
+    if !coordinator.relay_enabled() {
+        return Ok(answer(503, r#"{"message":"Docker Relay retired"}"#));
+    }
     if request.uri().path() == "/nyaterm/cli-map" {
         if request.method() != Method::GET {
             return Ok(answer(405, ""));
@@ -421,6 +451,49 @@ async fn dispatch(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn relay_drain_finishes_admitted_response_and_closes_keep_alive() {
+        use super::{CancellationToken, TokioIo, answer, client, serve_api};
+        use http_body_util::{BodyExt, Empty};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let drain = CancellationToken::new();
+        let started = CancellationToken::new();
+        let finish = CancellationToken::new();
+        let count = Arc::new(AtomicUsize::new(0));
+        let (a, b) = tokio::io::duplex(4096);
+        let server = tokio::spawn(serve_api(a, drain.clone(), {
+            let started = started.clone();
+            let finish = finish.clone();
+            let count = count.clone();
+            move |_| {
+                let finish = finish.clone();
+                count.fetch_add(1, Ordering::SeqCst);
+                started.cancel();
+                async move {
+                    finish.cancelled().await;
+                    Ok(answer(200, "complete"))
+                }
+            }
+        }));
+        let (mut sender, connection) = client::handshake(TokioIo::new(b)).await.unwrap();
+        tokio::spawn(connection);
+        let request = || hyper::Request::new(Empty::<bytes::Bytes>::new());
+        let first = sender.send_request(request());
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            started.cancelled().await;
+            drain.cancel();
+            finish.cancel();
+            let body = first.await.unwrap().collect().await.unwrap().to_bytes();
+            assert_eq!(body, "complete");
+            server.await.unwrap();
+            assert!(sender.send_request(request()).await.is_err());
+            assert_eq!(count.load(Ordering::SeqCst), 1);
+        })
+        .await
+        .unwrap();
+    }
+
     #[test]
     fn cli_mapping_accepts_one_tag_and_rejects_digest_or_options() {
         assert_eq!(

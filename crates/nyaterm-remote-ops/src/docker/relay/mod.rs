@@ -1,6 +1,6 @@
 mod engine;
 mod proxy;
-pub use proxy::ApiProxy;
+pub use proxy::{ApiProxy, ForwardFailed};
 mod upstream;
 pub use engine::{CancellationToken, Coordinator, Progress, Pull};
 
