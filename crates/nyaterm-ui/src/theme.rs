@@ -256,9 +256,7 @@ impl ThemePalette {
 
     /// Surface fill for the centered title-bar status pill in Modern mode.
     pub fn modern_status_pill_surface(self) -> u32 {
-        if self.is_high_contrast() {
-            self.surface
-        } else if self.is_dark() {
+        if self.is_high_contrast() || self.is_dark() {
             self.surface
         } else {
             self.bg

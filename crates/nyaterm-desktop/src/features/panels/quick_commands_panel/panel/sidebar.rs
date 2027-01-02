@@ -382,7 +382,7 @@ impl NyaTermApp {
             .border_color(if modern {
                 gpui::rgba(palette.divider_border_rgba())
             } else {
-                rgb(palette.border).into()
+                rgb(palette.border)
             })
             .when_some(all_categories, |sidebar, row| {
                 sidebar.child(div().flex_shrink_0().p(px(6.)).pb(px(0.)).child(row))

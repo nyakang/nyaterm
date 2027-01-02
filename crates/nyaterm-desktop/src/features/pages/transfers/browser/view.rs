@@ -330,7 +330,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                         .border_color(if chrome.modern {
                             gpui::rgba(palette.divider_border_rgba())
                         } else {
-                            rgb(palette.border).into()
+                            rgb(palette.border)
                         })
                         .bg(section_header)
                         .flex()

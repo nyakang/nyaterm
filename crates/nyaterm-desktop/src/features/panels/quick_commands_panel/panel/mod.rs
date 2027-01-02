@@ -254,7 +254,7 @@ impl NyaTermApp {
                     .border_color(if modern {
                         gpui::rgba(palette.divider_border_rgba())
                     } else {
-                        rgb(palette.border).into()
+                        rgb(palette.border)
                     })
                     .bg(self.shell_transparent_color(if modern {
                         palette.modern_island_surface()

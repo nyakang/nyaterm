@@ -181,6 +181,12 @@ fn new_session_connections_for_group(
     matches
 }
 
+#[derive(Clone, Copy)]
+struct SessionMenuLevel<'a> {
+    menu_id_suffix: &'a str,
+    depth: usize,
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn render_open_tabs_menu_for_group(
         &mut self,
@@ -615,20 +621,22 @@ impl NyaTermApp {
             self.connection_state.connections(),
             self.connection_state.groups(),
         );
-        let aim = all_sessions_open
-            .then(|| {
-                NyaSubmenuAim::new(
-                    SharedString::from(format!("all-sessions-aim-{menu_id_suffix}")),
-                    window,
-                    cx,
-                )
-            })
-            .unwrap_or_default();
+        let aim = if all_sessions_open {
+            NyaSubmenuAim::new(
+                SharedString::from(format!("all-sessions-aim-{menu_id_suffix}")),
+                window,
+                cx,
+            )
+        } else {
+            NyaSubmenuAim::default()
+        };
         let all_sessions_content = self.render_new_session_all_sessions_level(
             None,
             &visible_group_ids,
-            0,
-            &menu_id_suffix,
+            SessionMenuLevel {
+                depth: 0,
+                menu_id_suffix: &menu_id_suffix,
+            },
             &aim,
             window,
             cx,
@@ -846,12 +854,15 @@ impl NyaTermApp {
         &mut self,
         parent_group_id: Option<String>,
         visible_group_ids: &HashSet<String>,
-        depth: usize,
-        menu_id_suffix: &str,
+        level: SessionMenuLevel<'_>,
         parent_aim: &NyaSubmenuAim,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let SessionMenuLevel {
+            depth,
+            menu_id_suffix,
+        } = level;
         let palette = self.theme_palette();
         let groups = new_session_groups_for_parent(
             self.connection_state.groups(),
@@ -899,8 +910,10 @@ impl NyaTermApp {
                     self.render_new_session_all_sessions_level(
                         Some(group_id.clone()),
                         visible_group_ids,
-                        depth + 1,
-                        menu_id_suffix,
+                        SessionMenuLevel {
+                            depth: depth + 1,
+                            ..level
+                        },
                         &aim,
                         window,
                         cx,
@@ -908,15 +921,8 @@ impl NyaTermApp {
                 } else {
                     div().into_any_element()
                 };
-                let row = self.new_session_group_menu_row(
-                    palette,
-                    group,
-                    selected,
-                    depth,
-                    menu_id_suffix,
-                    &aim,
-                    cx,
-                );
+                let row =
+                    self.new_session_group_menu_row(palette, group, selected, level, &aim, cx);
                 let popover_group_id = group_id.clone();
                 let app = cx.weak_entity();
                 menu = menu.child(
@@ -949,14 +955,10 @@ impl NyaTermApp {
                 menu = menu.child(div().mx_2().my_1().h(px(1.)).bg(rgb(palette.border)));
             }
             for connection in connections {
-                menu = menu.child(self.new_session_all_sessions_connection_row(
-                    palette,
-                    connection,
-                    depth,
-                    menu_id_suffix,
-                    &aim,
-                    cx,
-                ));
+                menu =
+                    menu.child(self.new_session_all_sessions_connection_row(
+                        palette, connection, level, &aim, cx,
+                    ));
             }
         }
 
@@ -987,11 +989,14 @@ impl NyaTermApp {
         palette: ThemePalette,
         group: Group,
         selected: bool,
-        depth: usize,
-        menu_id_suffix: &str,
+        level: SessionMenuLevel<'_>,
         aim: &NyaSubmenuAim,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let SessionMenuLevel {
+            depth,
+            menu_id_suffix,
+        } = level;
         let hover_bg = self.shell_surface_color(palette.hover);
         let group_id = group.id.clone();
         let hover_group_id = group_id.clone();
@@ -1053,11 +1058,14 @@ impl NyaTermApp {
         &mut self,
         palette: ThemePalette,
         connection: SavedConnection,
-        depth: usize,
-        menu_id_suffix: &str,
+        level: SessionMenuLevel<'_>,
         aim: &NyaSubmenuAim,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let SessionMenuLevel {
+            depth,
+            menu_id_suffix,
+        } = level;
         let hover_bg = self.shell_surface_color(palette.hover);
         let connection_id = connection.id.clone();
         let icon = resolve_connection_icon(

@@ -338,7 +338,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                 .border_color(if modern {
                     gpui::rgba(palette.divider_border_rgba())
                 } else {
-                    rgb(palette.border).into()
+                    rgb(palette.border)
                 })
                 .bg(surface)
                 .flex()
