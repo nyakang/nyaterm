@@ -364,6 +364,21 @@ impl TerminalFramePipeline {
         let _ = self.command_tx.send(TerminalFrameCommand::AppendLocalText {
             session_id: session_id.into(),
             text: text.into(),
+            reset_reconnect_state: false,
+        });
+    }
+
+    /// Append a disconnect/reconnect notice on the primary screen after
+    /// resetting connection-local input protocols and TUI presentation modes.
+    pub fn append_reconnect_local_text(
+        &self,
+        session_id: impl Into<String>,
+        text: impl Into<String>,
+    ) {
+        let _ = self.command_tx.send(TerminalFrameCommand::AppendLocalText {
+            session_id: session_id.into(),
+            text: text.into(),
+            reset_reconnect_state: true,
         });
     }
 

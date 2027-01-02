@@ -3677,6 +3677,114 @@ fn session_input_reset_preserves_screens_and_history_and_allows_new_protocols() 
 }
 
 #[test]
+fn reconnect_primary_restore_keeps_wheel_on_local_scrollback() {
+    let mut screen = TerminalScreen::new(32, 3);
+    screen.advance(b"history\r\none\r\ntwo\r\nthree\r\n");
+    let history = screen.scrollback_len();
+    let primary = screen.all_lines();
+    // tmux attach: alternate screen plus wheel mouse reporting; the clean-exit
+    // `CSI ? 1049 l` is lost because the network dropped mid-session.
+    screen.advance(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(screen.alternate_screen());
+    assert!(screen.mouse_reporting());
+
+    // The reconnect entry sequence from frame_worker/desktop reset paths.
+    screen.reset_stream_state();
+    screen.reset_session_input_protocols();
+    screen.restore_primary_screen_after_reconnect();
+
+    assert!(!screen.alternate_screen());
+    assert!(!screen.mouse_reporting());
+    assert!(screen.alternate_scroll());
+    // The wheel must scroll local history, not take the alternate-screen
+    // cursor-key path.
+    assert!(screen.alternate_scroll_payload(1).is_none());
+    assert!(screen.alternate_scroll_payload(-1).is_none());
+    assert_eq!(screen.scrollback_len(), history);
+    assert_eq!(screen.all_lines(), primary);
+
+    // A tmux re-attach enters the alternate screen again through the normal
+    // stream, and a normal tmux detach leaves it again.
+    screen.advance(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(screen.alternate_screen());
+    screen.advance(b"\x1b[?1049l");
+    assert!(!screen.alternate_screen());
+    assert_eq!(screen.scrollback_len(), history);
+    assert_eq!(screen.all_lines(), primary);
+
+    // Reconnecting a plain primary-screen session is a no-op.
+    screen.reset_stream_state();
+    screen.reset_session_input_protocols();
+    screen.restore_primary_screen_after_reconnect();
+    assert!(!screen.alternate_screen());
+    assert_eq!(screen.all_lines(), primary);
+}
+
+#[test]
+fn reconnect_primary_restore_resets_scroll_region_cursor_visibility_and_tui_modes() {
+    use alacritty_terminal::term::TermMode;
+    use alacritty_terminal::vte::ansi::Handler as _;
+
+    let mut screen = TerminalScreen::new(32, 5);
+    screen.advance(b"line0\r\nline1\r\nline2\r\nline3\r\nline4\r\nprompt$ ");
+    let history_before = screen.scrollback_len();
+    let cursor_before = screen.snapshot().cursor;
+    assert_eq!(cursor_before.row, 4);
+    assert_eq!(cursor_before.col, 8);
+
+    // tmux/TUI enters alternate screen, narrows DECSTBM (top > 1 and bottom < rows),
+    // hides cursor, enables origin/insert/LNM modes, and disables autowrap.
+    screen.advance(b"\x1b[?1049h\x1b[2;4r\x1b[?6h\x1b[?25l\x1b[?7l\x1b[4h\x1b[20h");
+    assert!(screen.alternate_screen());
+    assert!(!screen.snapshot().cursor.visible);
+    assert!(screen.origin_mode());
+    assert_eq!(screen.scroll_region_tracker.bounds(), (1, 3));
+
+    screen.reset_stream_state();
+    screen.reset_session_input_protocols();
+    screen.restore_primary_screen_after_reconnect();
+
+    assert!(!screen.alternate_screen());
+    assert!(!screen.origin_mode());
+    assert_eq!(screen.scroll_region_tracker.bounds(), (0, 4));
+    assert!(screen.term.mode().contains(TermMode::SHOW_CURSOR));
+    assert!(screen.term.mode().contains(TermMode::LINE_WRAP));
+    assert!(!screen.term.mode().contains(TermMode::INSERT));
+    assert!(!screen.term.mode().contains(TermMode::LINE_FEED_NEW_LINE));
+    // Primary cursor position must survive DECSTBM reset.
+    let cursor_after = screen.snapshot().cursor;
+    assert!(cursor_after.visible);
+    assert_eq!(cursor_after.row, cursor_before.row);
+    assert_eq!(cursor_after.col, cursor_before.col);
+
+    // New lines after reconnect must scroll full-screen into scrollback history
+    // rather than staying trapped inside the old TUI scroll region.
+    screen.advance(b"\r\nafter1\r\nafter2\r\n");
+    assert!(screen.scrollback_len() > history_before);
+
+    // Also recover a restricted scroll region and hidden cursor left on the
+    // primary screen (e.g. when ignore_alternate_screen is enabled).
+    let primary_cursor = screen.snapshot().cursor;
+    screen.advance(b"\x1b[2;4r\x1b[?25l");
+    screen
+        .term
+        .goto(primary_cursor.row as i32, primary_cursor.col);
+    assert_eq!(screen.scroll_region_tracker.bounds(), (1, 3));
+    assert!(!screen.snapshot().cursor.visible);
+
+    screen.restore_primary_screen_after_reconnect();
+
+    assert_eq!(screen.scroll_region_tracker.bounds(), (0, 4));
+    let restored_cursor = screen.snapshot().cursor;
+    assert!(restored_cursor.visible);
+    assert_eq!(restored_cursor.row, primary_cursor.row);
+    assert_eq!(restored_cursor.col, primary_cursor.col);
+    let history_mid = screen.scrollback_len();
+    screen.advance(b"\r\nmore1\r\nmore2\r\nmore3\r\n");
+    assert!(screen.scrollback_len() > history_mid);
+}
+
+#[test]
 fn stream_discontinuity_keeps_negotiated_input_protocols() {
     let mut screen = TerminalScreen::new(32, 3);
     screen.advance(b"\x1b[>31u\x1b[?1;1003;1004;1006;2004h\x1b=\x1b[");

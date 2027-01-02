@@ -148,6 +148,7 @@ impl TerminalFrameSession {
         }
         self.screen.reset_stream_state();
         self.screen.reset_session_input_protocols();
+        self.screen.restore_primary_screen_after_reconnect();
         self.output_decoder.reset_decoder();
         self.recording_decoder.reset_decoder();
         self.set_encoding_and_limit(encoding, scrollback_limit);
@@ -204,6 +205,7 @@ impl TerminalFrameSession {
             offset: 0,
             snapshot: self.with_prediction(snapshot),
             action_links: None,
+            protocol_state: Some(TerminalProtocolState::from_screen(&self.screen)),
             revision: self.revision,
             purpose: TerminalFrameSnapshotPurpose::Paint,
             snapshot_duration,
@@ -360,12 +362,15 @@ impl TerminalFrameSession {
         if action_links_enabled {
             self.action_link_cache.clone_from(&action_links);
         }
+        let protocol_state = (snapshot.display_offset == 0)
+            .then(|| TerminalProtocolState::from_screen(&self.screen));
         TerminalFrameSnapshotEvent {
             layout_generation: self.layout_generation,
             session_id,
             offset: snapshot.display_offset,
             snapshot: self.with_prediction(snapshot),
             action_links,
+            protocol_state,
             revision: self.revision,
             purpose,
             snapshot_duration,
@@ -1024,13 +1029,24 @@ pub(super) fn run_terminal_frame_processor(
             TerminalFrameCommand::SystemRecording { session_id, text } => {
                 recording_writer.write_local_message(session_id, text);
             }
-            TerminalFrameCommand::AppendLocalText { session_id, text } => {
+            TerminalFrameCommand::AppendLocalText {
+                session_id,
+                text,
+                reset_reconnect_state,
+            } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
                     session.end_output_stream(StreamEndReason::OutputLost);
                     let started_at = Instant::now();
                     session.output_watch = None;
                     session.observed_text = Default::default();
                     session.screen.reset_stream_state();
+                    if reset_reconnect_state {
+                        // Disconnect/reconnect notices are shell-level text, so
+                        // restore primary-screen presentation and clear stale
+                        // TUI input modes before writing them.
+                        session.screen.reset_session_input_protocols();
+                        session.screen.restore_primary_screen_after_reconnect();
+                    }
                     session.output_decoder.reset_decoder();
                     session.recording_decoder.reset_decoder();
                     session.screen.advance_decoded_text(&text);
