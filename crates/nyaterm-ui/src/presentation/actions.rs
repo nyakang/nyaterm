@@ -186,7 +186,7 @@ fn transfer_toolbar_button_body(
             |this| this.opacity(if enabled { 1.0 } else { 0.45 }),
         )
         .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-        .child(svg().size(px(16.)).flex_none().path(icon_path))
+        .child(mono_icon(icon_path, color.into(), 16.))
         .when(enabled, |this| {
             this.cursor_pointer().hover(move |this| {
                 this.bg(rgb(row.hover_for(active)))

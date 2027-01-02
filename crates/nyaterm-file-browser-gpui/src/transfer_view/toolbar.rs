@@ -378,9 +378,15 @@ mod tests {
         Action, compact_transfer_toolbar_button, compact_transfer_toolbar_button_active,
         compact_transfer_toolbar_button_enabled,
     };
-    use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
+    use gpui::{
+        AssetSource, Context, IntoElement, Render, SharedString, TestAppContext, Window, div,
+        prelude::*, px,
+    };
+    use std::borrow::Cow;
     use std::cell::Cell;
+    use std::collections::HashSet;
     use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn transfer_actions_follow_session_capability_in_both_view_modes() {
@@ -389,6 +395,45 @@ mod tests {
                 assert!(action.applicable(true, tree));
                 assert!(!action.applicable(false, tree));
             }
+        }
+    }
+
+    // Distinct paths keep GPUI's SVG cache from hiding a missing variant.
+    const ICONS: [&str; 5] = [
+        "icons/fe/new-file.svg",
+        "icons/fe/refresh.svg",
+        "icons/fe/download.svg",
+        "icons/eye.svg",
+        "icons/fe/search.svg",
+    ];
+
+    #[derive(Default)]
+    struct ToolbarAssets(Mutex<HashSet<String>>);
+
+    impl AssetSource for ToolbarAssets {
+        fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+            let bytes: &'static [u8] = match path {
+                "icons/fe/new-file.svg" => {
+                    include_bytes!("../../../nyaterm-app/assets/icons/fe/new-file.svg")
+                }
+                "icons/fe/refresh.svg" => {
+                    include_bytes!("../../../nyaterm-app/assets/icons/fe/refresh.svg")
+                }
+                "icons/fe/download.svg" => {
+                    include_bytes!("../../../nyaterm-app/assets/icons/fe/download.svg")
+                }
+                "icons/eye.svg" => include_bytes!("../../../nyaterm-app/assets/icons/eye.svg"),
+                "icons/fe/search.svg" => {
+                    include_bytes!("../../../nyaterm-app/assets/icons/fe/search.svg")
+                }
+                _ => return Ok(None),
+            };
+            self.0.lock().unwrap().insert(path.to_owned());
+            Ok(Some(Cow::Borrowed(bytes)))
+        }
+
+        fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
+            Ok(Vec::new())
         }
     }
 
@@ -412,7 +457,7 @@ mod tests {
                     0 => compact_transfer_toolbar_button(
                         palette,
                         id,
-                        "icons/copy.svg",
+                        ICONS[variant],
                         "Copy",
                         handler,
                     )
@@ -420,7 +465,7 @@ mod tests {
                     1 | 2 => compact_transfer_toolbar_button_enabled(
                         palette,
                         id,
-                        "icons/copy.svg",
+                        ICONS[variant],
                         "Copy",
                         variant == 1,
                         handler,
@@ -429,7 +474,7 @@ mod tests {
                     _ => compact_transfer_toolbar_button_active(
                         palette,
                         id,
-                        "icons/copy.svg",
+                        ICONS[variant],
                         "Copy",
                         variant == 3,
                         handler,
@@ -442,8 +487,12 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn toolbar_variants_preserve_size_and_disabled_action_routing(cx: &mut TestAppContext) {
+    #[test]
+    fn toolbar_variants_paint_icons_and_preserve_size_and_disabled_action_routing() {
+        let assets = Arc::new(ToolbarAssets::default());
+        let mut cx = TestAppContext::builder()
+            .with_assets(assets.clone())
+            .build();
         cx.update(|cx| {
             nyaterm_ui::apply_component_theme(
                 nyaterm_ui::theme_palette("github-dark"),
@@ -455,6 +504,10 @@ mod tests {
         let clicks = Rc::new(Cell::new(0));
         let (_, ref mut cx) = cx.add_window_view(|_, _| ToolbarFixture(clicks.clone()));
         cx.run_until_parked();
+        // An SVG without its own tint still lays out, but never loads at paint time.
+        for icon in ICONS {
+            assert!(assets.0.lock().unwrap().contains(icon), "missing {icon}");
+        }
         for (id, expected) in [
             ("plain", 1),
             ("enabled", 2),
