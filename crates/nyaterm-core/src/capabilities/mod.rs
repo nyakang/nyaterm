@@ -13,6 +13,7 @@ pub use output_store::{
     MAX_OUTPUT_CHUNK_BYTES, OutputChunk, OutputStore, OutputStoreConfig, OutputStoreError,
     ProtectedOutput,
 };
+pub(crate) use policy::tokenize_shell;
 pub use policy::{
     AgentApprovalDecision, CommandShell, PolicyDecision, RiskAssessment, assess_command_risk,
     assess_command_risk_for_shell, decide_native_policy, decide_policy, requires_single_approval,

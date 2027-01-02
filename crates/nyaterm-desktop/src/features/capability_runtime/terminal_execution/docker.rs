@@ -32,7 +32,7 @@ fn plan<'a>(command: &'a str, config: &SshSessionConfig) -> Result<Plan<'a>, &'s
         .docker_relay
         .as_ref()
         .is_some_and(|binding| (binding.enabled)());
-    if kind == PullCommand::Unsupported && (enabled || needs_sudo_approval(command)) {
+    if kind == PullCommand::UnsupportedSudo || (kind == PullCommand::Unsupported && enabled) {
         return Err(UNSUPPORTED);
     }
     if enabled {
@@ -279,6 +279,13 @@ mod tests {
             "sudo -n docker pull alpine"
         );
         for cfg in [&on, &off] {
+            for text in [
+                "git -C /srv/docker pull",
+                "grep pull docker.log",
+                "echo 'sudo docker pull alpine'",
+            ] {
+                assert_eq!(foreground(text, Some(cfg), true).unwrap(), text);
+            }
             assert!(foreground(cmd, Some(cfg), false).is_err());
             assert!(foreground("sudo -S docker pull alpine", Some(cfg), true).is_err());
             assert_eq!(
