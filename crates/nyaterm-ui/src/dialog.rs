@@ -8,7 +8,7 @@ use gpui::{
     SharedString, Styled as _, Window, WindowId, div, px,
 };
 use gpui_kit::component::{
-    ActiveTheme as _, DialogHandle, Disableable as _, WindowExt as _,
+    DialogHandle, Disableable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{Confirm, Dialog, DialogButtonProps, DialogClose, DialogFooter},
 };
@@ -37,13 +37,13 @@ impl Backdrop {
 
 /// Shell for custom prompts which must retain their own focus and dismissal policy.
 pub fn prompt_shell<E: gpui::Styled>(element: E, palette: crate::ThemePalette) -> E {
-    let surface = palette.surface_colors(crate::visual::SurfaceRole::Surface);
+    let text = crate::theme::ensure_contrast(palette.text, palette.bg, 4.5);
     element
         .rounded(crate::visual::radius::DIALOG)
         .border_1()
         .border_color(gpui::rgb(palette.control_border_rgb()))
-        .bg(gpui::rgb(surface.background))
-        .text_color(gpui::rgb(surface.text))
+        .bg(gpui::rgb(palette.bg))
+        .text_color(gpui::rgb(text))
         .shadow_lg()
         .p(px(crate::visual::space::DIALOG))
         .flex()
@@ -97,14 +97,12 @@ impl NyaDialogHandle {
 }
 
 impl NyaDialog {
-    fn from_component(inner: Dialog, cx: &App) -> Self {
-        let theme = cx.theme();
+    fn from_component(inner: Dialog) -> Self {
+        // Keep the kit's base background. Menus and grouped fields use the panel surface.
         Self {
             inner: inner
                 .rounded(crate::visual::radius::DIALOG)
-                .p(px(crate::visual::space::DIALOG))
-                .bg(theme.popover)
-                .text_color(theme.popover_foreground),
+                .p(px(crate::visual::space::DIALOG)),
         }
     }
 
@@ -466,7 +464,7 @@ impl NyaDialogWindowExt for Window {
         let weak = Rc::downgrade(&marker);
         let lifecycle = self.open_tracked_dialog(cx, move |dialog, window, cx| {
             let _lifetime = &marker;
-            build(NyaDialog::from_component(dialog, cx), window, cx)
+            build(NyaDialog::from_component(dialog), window, cx)
                 .into_component()
                 .font(crate::theme_bridge::component_typography(cx).font)
                 .shadow(gpui_base::Theme::global(cx).tokens.shadow.lg)

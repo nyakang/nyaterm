@@ -554,13 +554,13 @@ mod tests {
     }
 
     #[gpui::test]
-    fn dialogs_and_custom_prompts_match_the_menu_surface(cx: &mut TestAppContext) {
+    fn dialogs_and_custom_prompts_use_the_base_background(cx: &mut TestAppContext) {
         let palette = crate::theme_palette("github-dark");
         cx.update(|cx| {
             crate::apply_component_theme(palette, font("Inter"), px(14.), cx);
             cx.set_reduce_motion(true);
         });
-        let background = gpui::rgb(palette.surface);
+        let background = gpui::rgb(palette.bg);
         let mut prompt = crate::dialog::prompt_shell(div(), palette);
         assert_eq!(prompt.style().background, Some(background.into()));
 
@@ -584,15 +584,13 @@ mod tests {
         draw(cx);
 
         assert!(cx.debug_bounds("nya-dialog-content").is_some());
+        let dialog = cx.debug_bounds("dialog-0").unwrap();
         cx.update(|window, _| {
-            let quads = window.painted_quads();
-            assert!(
-                quads
-                    .iter()
-                    .any(|quad| quad.background == gpui::Background::from(background))
-            );
-            assert!(!quads.iter().any(|quad| {
-                quad.background == gpui::Background::from(gpui::rgb(palette.floating))
+            // The root uses the same fill, so verify the dialog's own rectangle.
+            let scale = window.scale_factor();
+            assert!(window.painted_quads().iter().any(|quad| {
+                quad.bounds.map(|value| px(value.0 / scale)) == dialog
+                    && quad.background == gpui::Background::from(background)
             }));
         });
     }
