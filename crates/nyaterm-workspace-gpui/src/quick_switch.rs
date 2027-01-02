@@ -70,7 +70,7 @@ impl Overlay {
                             QuickSwitchBadge::Active => status_pill(
                                 t!("sessionQuickSwitcher.active"),
                                 rgb(palette.primary),
-                                rgba((palette.primary << 8) | 0x1a),
+                                rgba(palette.selection_bg_rgba()),
                             )
                             .into_any_element(),
                             QuickSwitchBadge::Saved => status_pill(

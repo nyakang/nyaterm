@@ -105,6 +105,8 @@ pub fn saved_connection_row_with_metrics(
     let palette = view.palette;
     let row_selector = format!("connection-row-{}", view.id);
     let name_selector = format!("connection-row-name-{}", view.id);
+    let host_surface = palette.modern_island_surface();
+    let selected_fg = palette.selection_foreground(host_surface);
     div()
         .id(SharedString::from(row_selector.clone()))
         .debug_selector(move || row_selector.clone())
@@ -118,10 +120,11 @@ pub fn saved_connection_row_with_metrics(
         .gap_2()
         .px_2()
         .pl(px(connection_tree_indent_px(view.depth)))
+        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
         .bg(if selected {
-            rgba((palette.primary << 8) | 0x1a)
+            rgba(palette.selection_bg_rgba())
         } else if keyboard_active {
-            rgba((palette.primary << 8) | 0x12)
+            rgba(palette.selection_subtle_rgba())
         } else if show_inside {
             rgb(palette.hover)
         } else {
@@ -130,9 +133,27 @@ pub fn saved_connection_row_with_metrics(
         .when(keyboard_active && !selected, |this| {
             this.border_1().border_color(rgb(palette.primary))
         })
-        .hover(move |this| this.bg(rgb(palette.hover)))
+        .hover(move |this| {
+            this.bg(if selected {
+                rgba(palette.selection_hover_rgba())
+            } else {
+                rgb(palette.hover)
+            })
+        })
         .when(show_inside, |this| {
             this.border_1().border_color(rgb(palette.link))
+        })
+        .when(selected, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .left(px(2.))
+                    .top(px(7.))
+                    .bottom(px(7.))
+                    .w(px(nyaterm_ui::tokens::ROW_INDICATOR_WIDTH_PX))
+                    .rounded_full()
+                    .bg(rgb(palette.primary)),
+            )
         })
         .cursor_default()
         // Match Tauri's hoverable TooltipContent with a real HoverCard: the
@@ -155,9 +176,13 @@ pub fn saved_connection_row_with_metrics(
                     .child(
                         div()
                             .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                            .font_weight(FontWeight::NORMAL)
+                            .font_weight(if selected {
+                                nyaterm_ui::typography::UI_WEIGHT_ACTIVE
+                            } else {
+                                FontWeight::NORMAL
+                            })
                             .text_color(if selected {
-                                rgb(palette.link)
+                                rgb(selected_fg)
                             } else {
                                 rgb(palette.text)
                             })
@@ -217,12 +242,15 @@ fn connection_tags(id: &str, tags: &[String], palette: ThemePalette) -> Div {
     let badge = || {
         div()
             .h(gpui::rems(1.))
-            .px(px(4.))
-            .rounded(px(4.))
+            .px(px(5.))
+            .rounded(px(nyaterm_ui::tokens::RADIUS_CHIP))
             .border_1()
-            .border_color(rgba(palette.card_border_rgba()))
+            .border_color(rgba(palette.divider_border_rgba()))
+            .bg(rgba(
+                (palette.surface_elevated << 8) | if palette.is_dark() { 0x99 } else { 0xb8 },
+            ))
             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-            .text_color(rgb(palette.text_dimmed))
+            .text_color(rgb(palette.text_muted))
             .flex()
             .items_center()
     };

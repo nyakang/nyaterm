@@ -64,7 +64,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
         .gap_1()
         .pl(px((row.depth.min(8) * 12) as f32))
         .pr_1()
-        .rounded_md()
+        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
         .border_l_2()
         .border_color(if is_terminal_cwd || is_focused {
             rgb(palette.primary)
@@ -72,36 +72,30 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
             gpui::rgba(0)
         })
         .bg(if is_selected {
-            gpui::rgba((palette.primary << 8) | 0x30)
+            gpui::rgba(palette.selection_bg_rgba())
         } else if is_focused || is_terminal_cwd {
-            gpui::rgba((palette.primary << 8) | 0x16)
+            gpui::rgba(palette.selection_subtle_rgba())
         } else {
             gpui::rgba(0)
         })
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+        .font_weight(if is_selected {
+            nyaterm_ui::typography::UI_WEIGHT_ACTIVE
+        } else {
+            gpui::FontWeight::NORMAL
+        })
         .text_color(if is_selected {
-            rgb(palette.primary)
+            rgb(palette.selection_foreground(palette.modern_island_surface()))
         } else {
             rgb(palette.text)
         })
         .cursor_default()
-        .hover(|this| {
+        .hover(move |this| {
             this.bg(if is_selected {
-                gpui::rgba((palette.primary << 8) | 0x38)
+                gpui::rgba(palette.selection_hover_rgba())
             } else {
-                rgb(palette.surface_elevated).blend(rgb(palette.text).alpha(0.045))
+                rgb(palette.hover)
             })
-            // Keep hover neutral; the primary accent denotes selection and focus.
-            .shadow(vec![
-                BoxShadow::new(px(0.), px(0.), rgb(palette.text).alpha(0.08).into())
-                    .spread_radius(px(1.)),
-                BoxShadow::new(
-                    px(0.),
-                    px(2.),
-                    gpui::rgba(palette.shadow).opacity(0.8).into(),
-                )
-                .blur_radius(px(8.)),
-            ])
         })
         .when_some(drag, |this, decorate| decorate(this))
         .on_mouse_down(

@@ -214,28 +214,32 @@ impl QuickCommandPanelProps {
                         // only a chip wider than the row truncates.
                         .flex_none()
                         .max_w_full()
-                        .rounded_md()
+                        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
                         .border_1()
                         .border_color(rgba(if modern {
-                            (palette.border << 8) | 0x2a
+                            palette.divider_border_rgba()
                         } else {
                             (palette.border << 8) | 0x59
                         }))
                         .bg(rgba(if modern {
-                            (palette.surface_elevated << 8) | 0x48
+                            (palette.surface_elevated << 8)
+                                | if palette.is_dark() { 0x6b } else { 0x80 }
                         } else {
                             (palette.surface_elevated << 8) | 0x33
                         }))
-                        .px_2()
-                        .py(px(4.))
+                        .px_2p5()
+                        .py(px(4.5))
                         .flex()
                         .items_center()
                         .gap(px(6.))
                         .cursor_pointer()
                         .hover(move |this| {
-                            let this = this.bg(rgba((palette.surface_elevated << 8) | 0x8c));
+                            let this = this.bg(rgba(
+                                (palette.surface_elevated << 8)
+                                    | if palette.is_dark() { 0xb0 } else { 0xcc },
+                            ));
                             if modern {
-                                this.border_color(rgba((palette.border << 8) | 0x66))
+                                this.border_color(rgba(palette.modern_rim_border_rgba()))
                             } else {
                                 this
                             }

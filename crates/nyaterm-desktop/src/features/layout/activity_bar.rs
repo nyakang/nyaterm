@@ -521,8 +521,39 @@ impl NyaTermApp {
         let palette = self.theme_palette();
 
         // Tauri DropZone: gap-0.5 pt-1
+        let modern = self.workspace_modern_chrome();
         let mut top = div().flex().flex_col().items_center().gap(px(2.)).pt_1();
+        let mut saw_non_monitor = false;
+        let mut divider_inserted = false;
         for (index, entry) in top_entries.into_iter().enumerate() {
+            let is_monitor_tool = matches!(
+                entry,
+                ActivityBarEntry::Panel(
+                    crate::models::NavItem::Stats
+                        | crate::models::NavItem::GpuMonitor
+                        | crate::models::NavItem::AscendNpuMonitor
+                        | crate::models::NavItem::Processes
+                        | crate::models::NavItem::Docker
+                        | crate::models::NavItem::Ports
+                        | crate::models::NavItem::Services
+                        | crate::models::NavItem::NetworkTools
+                )
+            );
+            if modern && top_len > 6 && saw_non_monitor && is_monitor_tool && !divider_inserted {
+                divider_inserted = true;
+                top = top.child(
+                    div()
+                        .w(px(16.))
+                        .h(px(1.))
+                        .my(px(3.))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(rgba(palette.divider_border_rgba())),
+                );
+            }
+            if !is_monitor_tool {
+                saw_non_monitor = true;
+            }
             top = top.child(self.activity_entry_button(
                 entry,
                 side,
@@ -554,7 +585,6 @@ impl NyaTermApp {
         }
         bottom = bottom.child(self.activity_zone_end_drop_target(bottom_zone, bottom_len, cx));
 
-        let modern = self.workspace_modern_chrome();
         nyaterm_workspace_gpui::activity::rail_with_chrome(
             match side {
                 ActivitySide::Left => RailSide::Left,
@@ -660,9 +690,10 @@ impl NyaTermApp {
         };
         let palette = self.theme_palette();
         let modern = self.workspace_modern_chrome();
-        let modern_bg = palette.modern_activity_active_surface();
+        let (modern_active_bg, modern_active_icon, modern_indicator) =
+            palette.modern_activity_active_colors();
         let active_color = rgb(if modern {
-            palette.text
+            modern_active_icon
         } else {
             palette.primary
         });
@@ -673,8 +704,12 @@ impl NyaTermApp {
         };
         let entry_id = entry.persistence_id().to_string();
         let context_entry_id = entry_id.clone();
-        let indicator = if selected && !modern {
-            rgb(palette.primary)
+        let indicator = if selected {
+            rgb(if modern {
+                modern_indicator
+            } else {
+                palette.primary
+            })
         } else {
             rgba(0x00000000)
         };
@@ -727,23 +762,40 @@ impl NyaTermApp {
                 div()
                     .absolute()
                     .inset(px(if modern { 3. } else { 4. }))
-                    .rounded(px(if modern { 7. } else { 6. }))
-                    .when(modern && selected, |this| this.bg(rgb(modern_bg)))
+                    .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+                    .when(modern && selected, |this| {
+                        this.bg(rgba(modern_active_bg))
+                            .border_1()
+                            .border_color(rgba(palette.selection_border_rgba()))
+                    })
                     .group_hover("activity-button", move |style| {
-                        style.bg(rgb(if modern && selected {
-                            modern_bg
+                        if modern && selected {
+                            style.bg(rgba(palette.selection_hover_rgba()))
                         } else {
-                            palette.hover
-                        }))
+                            style.bg(rgb(palette.hover))
+                        }
                     }),
             )
+            .when(modern && selected, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(10.))
+                        .bottom(px(10.))
+                        .w(px(nyaterm_ui::tokens::ROW_INDICATOR_WIDTH_PX))
+                        .rounded_full()
+                        .bg(indicator)
+                        .when(side == ActivitySide::Left, |this| this.left(px(0.5)))
+                        .when(side == ActivitySide::Right, |this| this.right(px(0.5))),
+                )
+            })
             .when(!modern, |this| {
                 this.child(
                     div()
                         .absolute()
                         .top(px(6.))
                         .bottom(px(6.))
-                        .w(px(2.5))
+                        .w(px(nyaterm_ui::tokens::ROW_INDICATOR_WIDTH_PX))
                         .rounded_full()
                         .bg(indicator)
                         .when(side == ActivitySide::Left, |this| this.left_0())

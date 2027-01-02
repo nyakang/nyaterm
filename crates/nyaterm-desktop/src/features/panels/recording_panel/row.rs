@@ -187,11 +187,16 @@ pub(super) fn recording_session_row(
         .w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded_md()
+        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
         .p_2()
         .border_1()
         .border_color(if is_current {
-            rgba((palette.primary << 8) | 0x73)
+            rgba(palette.selection_border_rgba())
+        } else {
+            rgba(0x00000000)
+        })
+        .bg(if is_current {
+            rgba(palette.selection_bg_rgba())
         } else {
             rgba(0x00000000)
         })
@@ -200,7 +205,13 @@ pub(super) fn recording_session_row(
         .items_start()
         .gap_2()
         .cursor_pointer()
-        .hover(|this| this.bg(rgb(palette.hover)))
+        .hover(move |this| {
+            this.bg(if is_current {
+                rgba(palette.selection_hover_rgba())
+            } else {
+                rgb(palette.hover)
+            })
+        })
         .on_click(move |_, _, cx| {
             let request = match &click_recording_file {
                 Some(file) => RecordingRequest::Open(file.clone()),

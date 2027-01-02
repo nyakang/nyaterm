@@ -303,6 +303,10 @@ impl NyaTermApp {
         let modern = self.workspace_modern_chrome();
         let pill_bg = self.shell_surface_color(palette.modern_status_pill_surface());
         let pill_hover_bg = self.shell_surface_color(palette.hover);
+        let has_live_session = self.header_status_has_host();
+        let show_quick_switch_hint = modern && self.shell.viewport_size().0 >= 960.;
+        let quick_switch_shortcut = self.display_shortcut_for("tab.quickSwitch", "Ctrl+Shift+S");
+        let quick_switch_tooltip = t!("menu.quickSwitch").to_string();
         div()
             .min_w_0()
             .max_w(px(680.))
@@ -311,10 +315,10 @@ impl NyaTermApp {
             .gap_0()
             .when(modern, |this| {
                 this.h(px(28.))
-                    .px_1()
+                    .px_1p5()
                     .rounded(px(7.))
                     .border_1()
-                    .border_color(rgba(palette.modern_card_border_rgba()))
+                    .border_color(rgba(palette.modern_rim_border_rgba()))
                     .bg(pill_bg)
                     .hover(move |this| this.bg(pill_hover_bg))
             })
@@ -341,6 +345,15 @@ impl NyaTermApp {
                             on_event,
                         )
                     })
+                    .when(modern && has_live_session, |this| {
+                        this.child(
+                            div()
+                                .size(px(6.))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(rgb(palette.success)),
+                        )
+                    })
                     .child(nyaterm_workspace_gpui::header::header_status_body(
                         palette,
                         content,
@@ -357,7 +370,44 @@ impl NyaTermApp {
                         cx.listener(|_, _, _, cx| cx.stop_propagation()),
                     )
                     .items_center()
+                    .gap_1()
                     .flex()
+                    .when(show_quick_switch_hint, |this| {
+                        this.child(
+                            div()
+                                .id("header-status-quick-switch-pill")
+                                .debug_selector(|| "header-status-quick-switch-pill".into())
+                                .h(px(18.))
+                                .px(px(5.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(nyaterm_ui::tokens::RADIUS_CHIP))
+                                .border_1()
+                                .border_color(rgba(palette.divider_border_rgba()))
+                                .bg(rgba(
+                                    (palette.surface_elevated << 8)
+                                        | if palette.is_dark() { 0x99 } else { 0xcc },
+                                ))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.text_dimmed))
+                                .cursor_pointer()
+                                .hover(move |style| {
+                                    style
+                                        .border_color(rgba(palette.card_border_rgba()))
+                                        .text_color(rgb(palette.text))
+                                })
+                                .tooltip(move |window, cx| {
+                                    nyaterm_ui::NyaTooltip::new(quick_switch_tooltip.clone())
+                                        .build(window, cx)
+                                })
+                                .child(quick_switch_shortcut)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_quick_switch(window, cx);
+                                })),
+                        )
+                    })
                     .child(self.session_toolbar_shortcuts(cx))
                     .child(
                         NyaDropdownMenu::new("header-status-menu-trigger")

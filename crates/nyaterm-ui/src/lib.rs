@@ -42,6 +42,7 @@ mod tabs;
 pub mod text;
 mod theme;
 mod theme_bridge;
+pub mod tokens;
 mod tooltip;
 pub mod typography;
 mod widgets;

@@ -152,14 +152,124 @@ impl ThemePalette {
         (self.border << 8) | alpha
     }
 
-    /// Resting stroke for inputs, selects, and popovers. Softens steel-blue light
-    /// borders slightly toward the surface while leaving high-contrast palettes intact.
+    /// Resting stroke for inputs, selects, and popovers. Softens harsh borders
+    /// slightly toward the host surface while leaving high-contrast palettes intact.
     pub fn control_border_rgb(self) -> u32 {
-        if self.is_dark() || self.is_high_contrast() {
+        if self.is_high_contrast() {
             self.border
+        } else if self.is_dark() {
+            blend_rgb(self.border, self.surface, 0.18)
         } else {
             blend_rgb(self.border, self.surface, 0.28)
         }
+    }
+
+    /// Unified selection fill for inset list rows, tree nodes, and sidebar nav items.
+    pub fn selection_bg_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0x33
+        } else if self.is_dark() {
+            0x26
+        } else {
+            0x18
+        };
+        (self.primary << 8) | alpha
+    }
+
+    /// Deepened selection fill when hovering an already-selected row so hover
+    /// reinforces selection instead of replacing it with neutral grey.
+    pub fn selection_hover_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0x44
+        } else if self.is_dark() {
+            0x33
+        } else {
+            0x24
+        };
+        (self.primary << 8) | alpha
+    }
+
+    /// Faint primary wash for keyboard-active (unselected) rows or drop targets.
+    pub fn selection_subtle_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0x24
+        } else if self.is_dark() {
+            0x16
+        } else {
+            0x10
+        };
+        (self.primary << 8) | alpha
+    }
+
+    /// Subtle accent stroke paired with selected pills, chips, or active drop targets.
+    pub fn selection_border_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0xff
+        } else if self.is_dark() {
+            0x59
+        } else {
+            0x47
+        };
+        (self.primary << 8) | alpha
+    }
+
+    /// Readable foreground for selected list/navigation items over `host_surface`.
+    pub fn selection_foreground(self, host_surface: u32) -> u32 {
+        let alpha = (self.selection_bg_rgba() & 0xff) as f32 / 255.0;
+        let composited = blend_rgb(host_surface, self.primary, alpha);
+        let preferred = if self.is_dark() {
+            self.text
+        } else {
+            self.primary
+        };
+        ensure_contrast(preferred, composited, 4.5)
+    }
+
+    /// Subtle rim stroke for elevated Modern cards, popovers, and modal dialogs.
+    /// Adds crisp edge separation in dark themes without harsh wireframes.
+    pub fn modern_rim_border_rgba(self) -> u32 {
+        if self.is_high_contrast() {
+            (self.border << 8) | 0xff
+        } else if self.is_dark() {
+            let rim = blend_rgb(self.border, self.text, 0.14);
+            (rim << 8) | 0x66
+        } else {
+            (self.border << 8) | 0x66
+        }
+    }
+
+    /// Backdrop scrim behind centered modal dialogs and prompt sheets.
+    /// Dark enough to focus attention without hiding theme polarity.
+    pub fn modal_scrim_rgba(self) -> u32 {
+        if self.is_high_contrast() {
+            if self.is_dark() {
+                0x0000_00b8
+            } else {
+                0x0f17_2a66
+            }
+        } else if self.is_dark() {
+            0x0000_0085
+        } else {
+            0x0f17_2a3d
+        }
+    }
+
+    /// Active item styling for Modern activity rails: `(bg_rgba, icon_rgb, indicator_rgb)`.
+    /// Uses a soft primary-tinted pill with a high-contrast primary icon and short outer bar.
+    pub fn modern_activity_active_colors(self) -> (u32, u32, u32) {
+        let canvas = self.modern_shell_canvas();
+        let bg_rgba = if self.is_high_contrast() {
+            (self.primary << 8) | 0x38
+        } else if self.is_dark() {
+            (self.primary << 8) | 0x2b
+        } else {
+            (self.primary << 8) | 0x1f
+        };
+        let alpha = (bg_rgba & 0xff) as f32 / 255.0;
+        let composited = blend_rgb(canvas, self.primary, alpha);
+        let icon = ensure_contrast(self.primary, composited, 4.5);
+        let indicator = ensure_contrast(self.primary, canvas, 3.0);
+        (bg_rgba, icon, indicator)
     }
 
     /// Quiet recessed outer shell canvas (title bar, activity rails, card gutters)
@@ -173,7 +283,8 @@ impl ThemePalette {
             } else {
                 self.surface
             };
-            scale_rgb(base, 0.76)
+            // Keep hue clean while stepping slightly darker than the lowest island surface.
+            blend_rgb(base, 0x05070b, 0.28)
         } else if relative_luminance(self.surface) < relative_luminance(self.bg) {
             self.surface
         } else if relative_luminance(self.bg) < relative_luminance(self.surface) {
@@ -1947,6 +2058,45 @@ mod tests {
                 "{id}: modern tab strip contrast too low ({min_tab_sep:.3}; strip=#{strip:06x}, bg=#{:06x}, term=#{:06x})",
                 palette.bg,
                 palette.terminal_bg
+            );
+        }
+    }
+
+    #[test]
+    fn unified_selection_and_modern_activity_tokens_remain_readable_for_every_builtin_theme() {
+        for id in super::APPEARANCE_THEME_IDS {
+            let palette = super::theme_palette(id);
+            let host = palette.modern_island_surface();
+            let sel_alpha = (palette.selection_bg_rgba() & 0xff) as f32 / 255.0;
+            let sel_hover_alpha = (palette.selection_hover_rgba() & 0xff) as f32 / 255.0;
+            assert!(
+                sel_hover_alpha > sel_alpha,
+                "{id}: selection hover must deepen selection fill"
+            );
+            let composited = super::blend_rgb(host, palette.primary, sel_alpha);
+            let fg = palette.selection_foreground(host);
+            assert!(
+                super::contrast_ratio(fg, composited) >= 4.5,
+                "{id}: selection foreground contrast failed"
+            );
+
+            let (act_bg, act_icon, act_indicator) = palette.modern_activity_active_colors();
+            let act_alpha = (act_bg & 0xff) as f32 / 255.0;
+            let act_composited =
+                super::blend_rgb(palette.modern_shell_canvas(), palette.primary, act_alpha);
+            assert!(
+                super::contrast_ratio(act_icon, act_composited) >= 4.5,
+                "{id}: modern activity active icon contrast failed"
+            );
+            assert!(
+                super::contrast_ratio(act_indicator, palette.modern_shell_canvas()) >= 3.0,
+                "{id}: modern activity active indicator contrast failed"
+            );
+
+            let scrim_alpha = palette.modal_scrim_rgba() & 0xff;
+            assert!(
+                scrim_alpha >= 0x38,
+                "{id}: modal scrim should visibly separate dialogs from background"
             );
         }
     }

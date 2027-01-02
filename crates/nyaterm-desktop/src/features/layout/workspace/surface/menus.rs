@@ -493,7 +493,11 @@ impl NyaTermApp {
                         .cursor_pointer()
                         .tooltip(move |_, cx| {
                             cx.new(|_| {
-                                SessionTabTooltip::new(tooltip_title.clone(), tooltip_lines.clone())
+                                SessionTabTooltip::new(
+                                    tooltip_title.clone(),
+                                    tooltip_lines.clone(),
+                                    palette,
+                                )
                             })
                             .into()
                         })

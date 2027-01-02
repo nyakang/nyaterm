@@ -25,10 +25,10 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .when(modern, |this| {
-                this.rounded(px(8.))
+                this.rounded(px(nyaterm_ui::tokens::RADIUS_ISLAND))
                     .overflow_hidden()
                     .border_1()
-                    .border_color(gpui::rgba(palette.modern_card_border_rgba()))
+                    .border_color(gpui::rgba(palette.modern_rim_border_rgba()))
                     .bg(self.shell_surface_color(palette.modern_island_surface()))
             })
             .when(!modern, |this| {

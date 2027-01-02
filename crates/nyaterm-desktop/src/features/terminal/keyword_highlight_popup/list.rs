@@ -193,21 +193,21 @@ impl RenderOnce for KeywordRuleItem {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
             .border_1()
             .border_color(if selected {
-                rgba((palette.primary << 8) | 0x33)
+                rgba(palette.selection_border_rgba())
             } else {
                 rgba(0)
             })
             .bg(if selected {
-                rgba((palette.primary << 8) | 0x1f)
+                rgba(palette.selection_bg_rgba())
             } else {
                 rgba(0)
             })
             .hover(move |this| {
                 this.bg(if selected {
-                    rgba((palette.primary << 8) | 0x29)
+                    rgba(palette.selection_hover_rgba())
                 } else {
                     rgb(palette.hover)
                 })

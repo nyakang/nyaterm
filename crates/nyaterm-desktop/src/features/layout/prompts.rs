@@ -87,12 +87,12 @@ impl NyaTermApp {
                 .size_0(),
             )
             .w_full()
-            .rounded_md()
+            .rounded(px(nyaterm_ui::tokens::RADIUS_DIALOG))
             .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
+            .border_color(rgba(palette.modern_rim_border_rgba()))
+            .bg(self.shell_surface_color(palette.surface))
             .shadow_lg()
-            .p_6()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -101,19 +101,31 @@ impl NyaTermApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(div().text_sm().font_weight(FontWeight(700.)).child(title))
-                    .child(div().text_xs().text_color(rgb(palette.text)).child(target))
+                    .gap_1p5()
                     .child(
                         div()
-                            .text_xs()
+                            .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                            .text_color(rgb(palette.text))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .font_family(crate::features::shell::gpui_code_font_family())
+                            .text_color(rgb(palette.text))
+                            .child(target),
+                    )
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(phase),
                     )
                     .when(!pending, |this| {
                         this.child(
                             div()
-                                .text_xs()
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(snapshot.prompt.message.clone()),
                         )
@@ -121,6 +133,9 @@ impl NyaTermApp {
             )
             .child(
                 div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
                     .flex()
                     .justify_end()
                     .gap_2()
@@ -193,14 +208,14 @@ impl NyaTermApp {
         div()
             .debug_selector(|| "ssh-host-key-card".to_string())
             .w_full()
-            .max_w(px(384.))
+            .max_w(px(420.))
             .mx_auto()
-            .rounded_md()
+            .rounded(px(nyaterm_ui::tokens::RADIUS_DIALOG))
             .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
+            .border_color(rgba(palette.modern_rim_border_rgba()))
+            .bg(self.shell_surface_color(palette.surface))
             .shadow_lg()
-            .p_6()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -208,23 +223,28 @@ impl NyaTermApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight(700.))
+                            .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                             .text_color(rgb(palette.text))
                             .child(t!("settings.hostKeyVerifyTitle")),
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(description),
                     ),
             )
             .child(
                 div()
+                    .rounded(px(nyaterm_ui::tokens::RADIUS_POPOVER))
+                    .border_1()
+                    .border_color(rgba(palette.card_border_rgba()))
+                    .bg(rgb(palette.surface_elevated))
+                    .p_3()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -244,11 +264,11 @@ impl NyaTermApp {
             .when(changed, |this| {
                 this.child(
                     div()
-                        .rounded_sm()
+                        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
                         .border_1()
                         .border_color(rgba((palette.danger << 8) | 0x80))
                         .bg(rgba((palette.danger << 8) | 0x1a))
-                        .p_2()
+                        .p_2p5()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(t!("settings.hostKeyVerifyWarning")),
@@ -256,6 +276,9 @@ impl NyaTermApp {
             })
             .child(
                 div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
                     .flex()
                     .justify_end()
                     .gap_2()
@@ -343,17 +366,24 @@ impl NyaTermApp {
         let mut details = div()
             .flex()
             .flex_col()
-            .gap_1()
-            .child(div().text_sm().font_weight(FontWeight(700.)).child(title))
+            .gap_1p5()
             .child(
                 div()
-                    .text_xs()
+                    .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
+                    .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                    .text_color(rgb(palette.text))
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .font_family(crate::features::shell::gpui_code_font_family())
                     .text_color(rgb(palette.text))
                     .child(credential_prompt_target(&prompt.prompt)),
             )
             .child(
                 div()
-                    .text_xs()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(reason),
             );
@@ -366,7 +396,7 @@ impl NyaTermApp {
             details = details.child(
                 div()
                     .mt_1()
-                    .text_xs()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text))
                     .child(prompt_text.to_string()),
             );
@@ -379,12 +409,12 @@ impl NyaTermApp {
                 prompt.id
             )))
             .w_full()
-            .rounded_md()
+            .rounded(px(nyaterm_ui::tokens::RADIUS_DIALOG))
             .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
+            .border_color(rgba(palette.modern_rim_border_rgba()))
+            .bg(self.shell_surface_color(palette.surface))
             .shadow_lg()
-            .p_6()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -398,6 +428,9 @@ impl NyaTermApp {
             .child(input)
             .child(
                 div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
                     .flex()
                     .justify_end()
                     .gap_2()
@@ -674,12 +707,12 @@ impl NyaTermApp {
             )))
             .w_full()
             .max_h(px((self.shell.viewport_size().1 - 32.).max(240.)))
-            .rounded_md()
+            .rounded(px(nyaterm_ui::tokens::RADIUS_DIALOG))
             .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
+            .border_color(rgba(palette.modern_rim_border_rgba()))
+            .bg(self.shell_surface_color(palette.surface))
             .shadow_lg()
-            .p_6()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -694,11 +727,17 @@ impl NyaTermApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().font_weight(FontWeight(700.)).child(title))
+                    .gap_1p5()
                     .child(
                         div()
-                            .text_xs()
+                            .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                            .text_color(rgb(palette.text))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(description),
                     ),
@@ -706,6 +745,9 @@ impl NyaTermApp {
             .child(fields)
             .child(
                 div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
                     .flex()
                     .justify_end()
                     .gap_2()

@@ -82,20 +82,32 @@ pub fn render_global_search_results(
     for (position, &index) in results.iter().enumerate() {
         let entry = &entries[index];
         let on_select = callbacks.on_select.clone();
+        let is_selected = position == selected;
         rows = rows.child(
             div()
                 .id(("settings-search-result", position))
                 .min_w_0()
+                .mx_1p5()
+                .my(px(2.))
                 .px_3()
-                .py_3()
+                .py_2p5()
+                .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
                 .anchor_scroll(Some(anchors[position].clone()))
-                .border_b_1()
-                .border_color(rgb(palette.border))
-                .cursor_pointer()
-                .when(position == selected, |row| {
-                    row.bg(rgba((palette.primary << 8) | 0x18))
+                .border_1()
+                .border_color(if is_selected {
+                    rgba(palette.selection_border_rgba())
+                } else {
+                    rgba(0x00000000)
                 })
-                .hover(|row| row.bg(rgb(palette.hover)))
+                .cursor_pointer()
+                .when(is_selected, |row| row.bg(rgba(palette.selection_bg_rgba())))
+                .hover(move |row| {
+                    row.bg(if is_selected {
+                        rgba(palette.selection_hover_rgba())
+                    } else {
+                        rgb(palette.hover)
+                    })
+                })
                 .on_click(move |_, window, cx| on_select(position, window, cx))
                 .child(
                     div()

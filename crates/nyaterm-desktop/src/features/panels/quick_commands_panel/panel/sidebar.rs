@@ -95,24 +95,30 @@ impl NyaTermApp {
                 .items_center()
                 .gap_2()
                 .pl(px(8. + depth as f32 * 12.))
-                .rounded_md()
+                .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
                 .bg(if selected {
-                    rgb(palette.hover)
+                    rgba(palette.selection_bg_rgba())
                 } else {
                     rgba(0x00000000)
                 })
                 .text_xs()
                 .text_color(if selected {
-                    rgb(palette.link)
+                    rgb(palette.selection_foreground(palette.modern_island_surface()))
                 } else {
                     rgb(palette.text)
                 })
                 .cursor_pointer()
-                .hover(move |this| this.bg(rgb(palette.hover)))
+                .hover(move |this| {
+                    this.bg(if selected {
+                        rgba(palette.selection_hover_rgba())
+                    } else {
+                        rgb(palette.hover)
+                    })
+                })
                 .when(
                     drop_position == Some(QuickCommandDropPosition::Inside),
                     |row| {
-                        row.bg(rgba((palette.primary << 8) | 0x24))
+                        row.bg(rgba(palette.selection_bg_rgba()))
                             .border_1()
                             .border_color(rgb(palette.link))
                     },
@@ -154,26 +160,11 @@ impl NyaTermApp {
                         .font_weight(FontWeight(500.))
                         .child(option.label),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .rounded_sm()
-                        .px(px(6.))
-                        .py(px(2.))
-                        .bg(if selected {
-                            rgba((palette.primary << 8) | 0x24)
-                        } else {
-                            rgb(palette.hover)
-                        })
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .line_height(gpui::rems(0.875))
-                        .text_color(if selected {
-                            rgb(palette.primary)
-                        } else {
-                            rgb(palette.text_dimmed)
-                        })
-                        .child(option.count.to_string()),
-                )
+                .child(nyaterm_ui::presentation::count_pill(
+                    palette,
+                    option.count.to_string(),
+                    selected,
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.select_quick_command_category(id.clone(), cx);
                 }))

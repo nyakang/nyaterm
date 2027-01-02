@@ -90,10 +90,10 @@ impl NyaTermApp {
                     .min_w_0()
                     .flex()
                     .when(modern, |this| {
-                        this.rounded(gpui::px(8.))
+                        this.rounded(gpui::px(nyaterm_ui::tokens::RADIUS_ISLAND))
                             .overflow_hidden()
                             .border_1()
-                            .border_color(gpui::rgba(palette.modern_card_border_rgba()))
+                            .border_color(gpui::rgba(palette.modern_rim_border_rgba()))
                             .bg(self.shell_transparent_color(palette.bg))
                     })
                     .child(measurement)
@@ -108,10 +108,10 @@ impl NyaTermApp {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .rounded(gpui::px(8.))
+                .rounded(gpui::px(nyaterm_ui::tokens::RADIUS_ISLAND))
                 .overflow_hidden()
                 .border_1()
-                .border_color(gpui::rgba(palette.modern_card_border_rgba()))
+                .border_color(gpui::rgba(palette.modern_rim_border_rgba()))
                 .bg(self.shell_transparent_color(palette.bg));
             if show_tab_strip {
                 card = card.child(self.session_tab_strip(cx));

@@ -23,8 +23,8 @@ pub fn transfer_job_row<H: TransferQueueHost>(
         QueueStatus::Running | QueueStatus::Cancelling => rgb(palette.warning),
         QueueStatus::Paused => rgb(palette.link),
         QueueStatus::Cancelled => rgb(palette.text_muted),
-        QueueStatus::Completed => rgb(0x34d399),
-        QueueStatus::Failed => rgb(0xfb7185),
+        QueueStatus::Completed => rgb(palette.success),
+        QueueStatus::Failed => rgb(palette.danger),
     };
     let job_selected = selected_job_id == Some(job.id.as_str());
     let file_name = job.file_name.clone();
@@ -34,9 +34,9 @@ pub fn transfer_job_row<H: TransferQueueHost>(
     let indeterminate = job.indeterminate;
     let icon_path = job.direction.icon_path();
     let direction_color = rgb(if job.direction == TransferDirection::Upload {
-        0x4ade80
+        palette.success
     } else {
-        0x60a5fa
+        palette.link
     });
     let context_job_id = job.id.clone();
     div()
@@ -44,17 +44,24 @@ pub fn transfer_job_row<H: TransferQueueHost>(
         .debug_selector(|| format!("transfer-job-row-{}", job.id))
         .w_full()
         .min_w_0()
-        .rounded_sm()
+        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
         .bg(if job_selected {
-            rgb(palette.hover)
+            gpui::rgba(palette.selection_bg_rgba())
         } else {
-            rgb(palette.surface)
+            gpui::rgba(0x00000000)
         })
         .border_1()
         .border_color(if job_selected {
-            rgb(palette.link)
+            gpui::rgba(palette.selection_border_rgba())
         } else {
-            rgb(palette.surface)
+            gpui::rgba(0x00000000)
+        })
+        .hover(move |this| {
+            this.bg(if job_selected {
+                gpui::rgba(palette.selection_hover_rgba())
+            } else {
+                rgb(palette.hover)
+            })
         })
         .px_2()
         .py(px(metrics.choose(6., 4.)))
@@ -332,8 +339,8 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
         )
         .child(
             div()
-                .h(px(26.))
-                .px_2()
+                .h(px(28.))
+                .px_1p5()
                 .border_t_1()
                 .border_color(if modern {
                     gpui::rgba(palette.divider_border_rgba())
@@ -348,19 +355,39 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     div()
                         .id(SharedString::from("transfer-download-path-footer"))
                         .debug_selector(|| "transfer-download-path-footer".to_string())
+                        .h(px(22.))
+                        .px_1p5()
                         .min_w_0()
                         .flex_1()
-                        .truncate()
-                        .font_family(gpui_code_font_family())
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .rounded(px(nyaterm_ui::tokens::RADIUS_CHIP))
                         .cursor_pointer()
-                        .hover(|this| this.text_color(rgb(palette.text)))
+                        .hover(move |this| {
+                            this.bg(rgb(palette.hover)).text_color(rgb(palette.text))
+                        })
                         .tooltip({
                             let label = t!("fileTransfer.downloadPath").to_string();
                             move |window, cx| NyaTooltip::new(label.clone()).build(window, cx)
                         })
-                        .child(download_path)
+                        .child(
+                            svg()
+                                .size(px(12.))
+                                .flex_none()
+                                .path("icons/conn/folder.svg")
+                                .text_color(rgb(palette.text_dimmed)),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .font_family(gpui_code_font_family())
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                .text_color(rgb(palette.text_muted))
+                                .child(download_path),
+                        )
                         .on_click(cx.listener(|panel, _, _, cx| {
                             panel.dispatch_queue(
                                 TransferQueueAction::RevealDownloadDirectory,

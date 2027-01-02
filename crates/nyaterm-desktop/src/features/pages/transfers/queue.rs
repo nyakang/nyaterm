@@ -1,6 +1,6 @@
 use nyaterm_i18n::t;
 
-use gpui::{Context, IntoElement, ParentElement as _, Styled as _, div, px, rgb};
+use gpui::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
 
 use super::helpers::{TransferJobRowLabels, transfer_job_row};
 use super::panel::TransferPanel;
@@ -28,29 +28,21 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
     {
         let mut list = div().w_full().min_w_0().flex().flex_col();
         if !snapshot.has_session {
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .px_3()
-                    .py_6()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(t!("fileExplorer.connectToSession")),
-            );
+            list = list.child(nyaterm_ui::presentation::empty_state_view(
+                palette,
+                "icons/fe/folder-off.svg",
+                t!("fileExplorer.connectToSession"),
+                None,
+                None,
+            ));
         } else if queue.rows.is_empty() {
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .px_3()
-                    .py_6()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(t!("fileTransfer.noTransfers")),
-            );
+            list = list.child(nyaterm_ui::presentation::empty_state_view(
+                palette,
+                "icons/transfer/upload.svg",
+                t!("fileTransfer.noTransfers"),
+                None,
+                None,
+            ));
         } else {
             let row_labels = TransferJobRowLabels {
                 queued: nyaterm_i18n::t!("fileTransfer.queued").to_string(),

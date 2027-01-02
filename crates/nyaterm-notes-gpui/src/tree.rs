@@ -177,18 +177,34 @@ pub fn note_row(
         .gap_1()
         .pr_1()
         .pl(px(4. + row.depth as f32 * 14.))
-        .rounded_sm()
+        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
         .bg(if selected {
-            rgba((palette.primary << 8) | 0x2e)
+            rgba(palette.selection_bg_rgba())
         } else {
             rgba(0x00000000)
         })
+        .font_weight(if selected {
+            nyaterm_ui::typography::UI_WEIGHT_ACTIVE
+        } else {
+            gpui::FontWeight::NORMAL
+        })
         .text_color(rgb(if selected {
-            palette.text
+            palette.selection_foreground(palette.modern_island_surface())
         } else {
             palette.text_muted
         }))
-        .hover(move |this| this.bg(rgb(palette.hover)).text_color(rgb(palette.text)))
+        .hover(move |this| {
+            this.bg(if selected {
+                rgba(palette.selection_hover_rgba())
+            } else {
+                rgb(palette.hover)
+            })
+            .text_color(rgb(if selected {
+                palette.selection_foreground(palette.modern_island_surface())
+            } else {
+                palette.text
+            }))
+        })
         .cursor_pointer()
         .cursor_move()
         .capture_any_mouse_down(move |event: &MouseDownEvent, _, _| {

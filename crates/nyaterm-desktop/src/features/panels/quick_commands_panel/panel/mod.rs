@@ -272,24 +272,25 @@ impl NyaTermApp {
                             .child(t!("panel.quickCommands")),
                     )
                     .when(total_commands > 0, |this| {
-                        this.child(
-                            div()
-                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                .text_color(rgb(palette.text_dimmed))
-                                .child(if visible_commands == total_commands {
-                                    total_commands.to_string()
-                                } else {
-                                    format!("{visible_commands}/{total_commands}")
-                                }),
-                        )
+                        this.child(nyaterm_ui::presentation::count_pill(
+                            palette,
+                            if visible_commands == total_commands {
+                                total_commands.to_string()
+                            } else {
+                                format!("{visible_commands}/{total_commands}")
+                            },
+                            false,
+                        ))
                     })
                     .child(div().flex_1())
                     .child(
                         div()
-                            .w(px(144.))
-                            .h(px(28.))
-                            .rounded_md()
-                            .bg(rgb(palette.surface_elevated))
+                            .w(px(152.))
+                            .h(px(26.))
+                            .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+                            .border_1()
+                            .border_color(gpui::rgba(palette.divider_border_rgba()))
+                            .bg(rgb(palette.input_surface()))
                             .flex()
                             .items_center()
                             .on_mouse_down(
