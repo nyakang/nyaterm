@@ -2,15 +2,19 @@ use std::time::Instant;
 
 use gpui::{AppContext as _, Context, Entity, TestAppContext};
 use nyaterm_core::InternalEditorDisplay;
-use nyaterm_transport::{SessionInfo, SessionKind};
+use nyaterm_transport::{LocalSessionConfig, SessionInfo, SessionKind};
 
 use super::pending;
 use crate::features::NyaTermApp;
 use crate::features::runtime_jobs::{SessionStartResult, SessionStartSuccess};
 use crate::features::session::{SavedConnectionStartOptions, SessionStartTabPlacement};
 use crate::features::shell::session_tabs::SessionStripTabId;
-use crate::features::test_support::{app_with_visible_local_session, editor_document};
-use crate::models::{TerminalWindowNode, WorkspaceSplitDirection, WorkspaceTabId};
+use crate::features::test_support::{
+    app_with_visible_local_session, app_without_sessions, editor_document,
+};
+use crate::models::{
+    SessionLaunchConfig, TerminalWindowNode, WorkspaceSplitDirection, WorkspaceTabId,
+};
 use crate::test_support::TestConfigDir;
 
 fn app_with_three_tabs(cx: &mut TestAppContext, root: &TestConfigDir) -> Entity<NyaTermApp> {
@@ -39,6 +43,20 @@ fn reserve_copy(app: &mut NyaTermApp, source: &str, request_id: &str) -> Session
     request.after_session_id = options.after_session_id;
     request.tab_placement = Some(placement);
     request.launch_config = Some(app.session.metadata(source).unwrap().launch_config.clone());
+    app.session
+        .start
+        .register_pending(request_id.into(), request);
+    placement
+}
+
+fn reserve_default(app: &mut NyaTermApp, request_id: &str) -> SessionStartTabPlacement {
+    let placement = app
+        .prepare_session_start_options(SavedConnectionStartOptions::default())
+        .tab_placement
+        .unwrap();
+    let mut request = pending(request_id);
+    request.tab_placement = Some(placement);
+    request.launch_config = Some(SessionLaunchConfig::Local(LocalSessionConfig::default()));
     app.session
         .start
         .register_pending(request_id.into(), request);
@@ -297,6 +315,202 @@ fn closing_the_destination_group_before_completion_uses_the_display_fallback_gro
         assert_eq!(
             app.shell.terminal_group_for_tab("connected"),
             Some("remaining".into())
+        );
+    });
+}
+
+/// #1733: a page tab opened before any session keeps the first slot.
+///
+/// The default slot is the end of the session block read off the visible strip.
+/// Counting sessions instead treated that count as a strip index, so the very
+/// first session landed in front of the page tab that was already there.
+#[test]
+fn a_session_opened_after_a_browser_tab_lands_after_it() {
+    let root = TestConfigDir::new("nyaterm-session-after-browser-tab");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_without_sessions(&mut cx, root.path());
+    let browser = WorkspaceTabId::Browser("pve".into()).layout_key();
+    cx.update_entity(&app, |app, _| {
+        app.browser
+            .open("pve", "pve", "https://192.168.88.101:8006/");
+        app.shell
+            .restore_terminal_window_tree(Some(TerminalWindowNode::Leaf {
+                id: "group".into(),
+                tab_ids: vec![browser.clone()],
+                active_tab_id: Some(browser.clone()),
+            }));
+        app.shell.workspace.focused_group = Some("group".into());
+    });
+    cx.update_entity(&app, |app, cx| {
+        let placement = app
+            .prepare_session_start_options(SavedConnectionStartOptions::default())
+            .tab_placement
+            .expect("a prepared start reserves a slot");
+        assert_eq!(placement.insert_index, 1);
+        let mut request = pending("shell");
+        request.tab_placement = Some(placement);
+        request.launch_config = Some(SessionLaunchConfig::Local(LocalSessionConfig::default()));
+        app.session.start.register_pending("shell".into(), request);
+        let start_key = SessionStripTabId::Start(placement.request_sequence).layout_key();
+        // The attempt itself must not jump the page tab either.
+        assert_eq!(strip_keys(app, "group"), [browser.clone(), start_key]);
+        complete_start(app, "shell", "connected", cx);
+        assert_eq!(
+            strip_keys(app, "group"),
+            [browser.clone(), "connected".into()]
+        );
+        assert_eq!(app.workspace_tab_ids(), [browser, "connected".into()]);
+    });
+}
+
+/// The session block keeps its shape: a new session still joins the other
+/// sessions when a page tab trails them.
+#[test]
+fn a_session_opened_next_to_a_trailing_page_joins_the_session_block() {
+    let root = TestConfigDir::new("nyaterm-session-block-before-page");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "a");
+    let browser = WorkspaceTabId::Browser("pve".into()).layout_key();
+    cx.update_entity(&app, |app, _| {
+        let metadata = app.session.metadata("a").unwrap().clone();
+        app.session.register_session_metadata("b", metadata);
+        app.browser
+            .open("pve", "pve", "https://192.168.88.101:8006/");
+        app.shell
+            .restore_terminal_window_tree(Some(TerminalWindowNode::Leaf {
+                id: "group".into(),
+                tab_ids: vec!["a".into(), "b".into(), browser.clone()],
+                active_tab_id: Some("a".into()),
+            }));
+        app.shell.workspace.focused_group = Some("group".into());
+    });
+    cx.update_entity(&app, |app, cx| {
+        let placement = app
+            .prepare_session_start_options(SavedConnectionStartOptions::default())
+            .tab_placement
+            .expect("a prepared start reserves a slot");
+        assert_eq!(placement.insert_index, 2);
+        let mut request = pending("shell");
+        request.tab_placement = Some(placement);
+        request.launch_config = Some(app.session.metadata("a").unwrap().launch_config.clone());
+        app.session.start.register_pending("shell".into(), request);
+        let start_key = SessionStripTabId::Start(placement.request_sequence).layout_key();
+        assert_eq!(
+            strip_keys(app, "group"),
+            ["a".into(), "b".into(), start_key, browser.clone()]
+        );
+        complete_start(app, "shell", "connected", cx);
+        assert_eq!(
+            app.workspace_tab_ids(),
+            ["a".into(), "b".into(), "connected".into(), browser]
+        );
+    });
+}
+
+#[test]
+fn default_starts_keep_the_session_block_when_completion_and_new_requests_overlap() {
+    for first_completion in ["first", "second"] {
+        let root = TestConfigDir::new("nyaterm-overlapping-default-starts");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "a");
+        cx.update_entity(&app, |app, cx| {
+            let browser = WorkspaceTabId::Browser("page".into()).layout_key();
+            app.browser.open("page", "page", "https://example.test/");
+            app.shell
+                .restore_terminal_window_tree(Some(TerminalWindowNode::Leaf {
+                    id: "group".into(),
+                    tab_ids: vec!["a".into(), browser.clone()],
+                    active_tab_id: Some("a".into()),
+                }));
+            app.shell.workspace.focused_group = Some("group".into());
+            let mut expected = vec!["a".into()];
+            for id in ["first", "second"] {
+                let placement = reserve_default(app, id);
+                expected.push(SessionStripTabId::Start(placement.request_sequence).layout_key());
+            }
+            expected.push(browser.clone());
+            assert_eq!(strip_keys(app, "group"), expected);
+
+            let completed_index = if first_completion == "first" { 1 } else { 2 };
+            complete_start(app, first_completion, first_completion, cx);
+            expected[completed_index] = first_completion.into();
+            assert_eq!(strip_keys(app, "group"), expected);
+
+            let third = reserve_default(app, "third");
+            expected.insert(
+                3,
+                SessionStripTabId::Start(third.request_sequence).layout_key(),
+            );
+            assert_eq!(strip_keys(app, "group"), expected);
+            complete_start(app, "third", "third", cx);
+            expected[3] = "third".into();
+            assert_eq!(strip_keys(app, "group"), expected);
+
+            let remaining = if first_completion == "first" {
+                "second"
+            } else {
+                "first"
+            };
+            complete_start(app, remaining, remaining, cx);
+            assert_eq!(
+                app.workspace_tab_ids(),
+                [
+                    "a".into(),
+                    "first".into(),
+                    "second".into(),
+                    "third".into(),
+                    browser
+                ]
+            );
+        });
+    }
+}
+
+#[test]
+fn default_starts_keep_failed_attempts_in_the_session_block() {
+    let root = TestConfigDir::new("nyaterm-default-start-after-failure");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "a");
+    cx.update_entity(&app, |app, cx| {
+        let browser = WorkspaceTabId::Browser("page".into()).layout_key();
+        app.browser.open("page", "page", "https://example.test/");
+        app.shell
+            .restore_terminal_window_tree(Some(TerminalWindowNode::Leaf {
+                id: "group".into(),
+                tab_ids: vec!["a".into(), browser.clone()],
+                active_tab_id: Some("a".into()),
+            }));
+        app.shell.workspace.focused_group = Some("group".into());
+        let failed = reserve_default(app, "failed");
+        app.session.simulate_start_failure("failed");
+        reserve_default(app, "second");
+        complete_start(app, "second", "second", cx);
+        let third = reserve_default(app, "third");
+        let failed_key = SessionStripTabId::Start(failed.request_sequence).layout_key();
+        assert_eq!(
+            strip_keys(app, "group"),
+            [
+                "a".into(),
+                failed_key.clone(),
+                "second".into(),
+                SessionStripTabId::Start(third.request_sequence).layout_key(),
+                browser.clone(),
+            ]
+        );
+        complete_start(app, "third", "third", cx);
+        assert_eq!(
+            strip_keys(app, "group"),
+            [
+                "a".into(),
+                failed_key,
+                "second".into(),
+                "third".into(),
+                browser
+            ]
         );
     });
 }

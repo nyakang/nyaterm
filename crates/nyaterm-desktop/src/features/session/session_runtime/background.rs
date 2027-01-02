@@ -18,6 +18,7 @@ use super::super::state::{
 use super::start::SshSessionConfigBuildContext;
 use super::{MultiplexSshStartRequest, PendingSessionStartRegistration};
 use crate::features::formatting::{session_kind_label, short_id};
+use crate::features::shell::session_tabs::SessionStripTabId;
 use crate::features::{
     NyaTermApp, runtime_jobs::SessionStartResult, runtime_jobs::SessionStartSuccess,
     runtime_jobs::submit_session_start_job, session::PendingSessionStart,
@@ -103,13 +104,24 @@ impl NyaTermApp {
                 .map(|index| index + 1)
         });
         let insert_index = options.insert_index.or(after_index).unwrap_or_else(|| {
-            self.ordered_tab_session_count()
-                .saturating_add(self.session.start_visible_tab_reservation_count())
+            // Pending and failed attempts remain part of the visible session
+            // block. With no sessions or attempts, preserve existing page tabs
+            // by appending to the strip instead of using a session count.
+            tabs.iter()
+                .rposition(|tab| {
+                    matches!(
+                        &tab.id,
+                        SessionStripTabId::Start(_)
+                            | SessionStripTabId::Workspace(WorkspaceTabId::Session(_))
+                    )
+                })
+                .map_or(tabs.len(), |index| index + 1)
         });
         let placement = self.session.start.allocate_tab_placement(insert_index);
-        if options.insert_index.is_none() && after_index.is_some() {
-            // Reserve a visible slot, including attempts and non-session tabs.
-            // Otherwise their formal indices can put the copy past its source.
+        if options.insert_index.is_none() {
+            // Default and relative slots use visible indices. Freeze the same
+            // coordinates for existing tabs, leaving a gap for this request,
+            // so completion order cannot move an attempt past a page tab.
             for (index, tab) in tabs.iter().enumerate() {
                 let index = index + usize::from(index >= insert_index);
                 self.set_session_strip_tab_position(tab, index);
