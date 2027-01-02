@@ -1007,6 +1007,68 @@ mod tests {
     }
 
     #[gpui::test]
+    fn diagonal_path_to_a_theme_activates_the_original_submenu(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let choice = Rc::new(Cell::new(None));
+        let (root, ref mut cx) = cx.add_window_view({
+            let choice = choice.clone();
+            move |_, cx| {
+                let view = NyaAppMenu::new(
+                    "view",
+                    |_| "View".into(),
+                    move |_, _| {
+                        let themes = (0..9)
+                            .map(|index| {
+                                let choice = choice.clone();
+                                NyaMenuItem::action(format!("Theme {index}"))
+                                    .on_click(move |_, _, _| choice.set(Some(index)))
+                            })
+                            .collect();
+                        vec![
+                            NyaMenuItem::submenu("Theme", themes),
+                            NyaMenuItem::submenu(
+                                "Terminal theme",
+                                vec![NyaMenuItem::action("Other")],
+                            ),
+                            NyaMenuItem::submenu("Language", vec![NyaMenuItem::action("English")]),
+                        ]
+                    },
+                )
+                .min_width(px(220.));
+                DividerFixture {
+                    bar: NyaAppMenuBar::new([view], cx),
+                    divider_hovered: Rc::new(Cell::new(false)),
+                    original_focus: cx.focus_handle(),
+                }
+            }
+        });
+        let bar = root.read_with(cx, |root, _| root.bar.clone());
+        bar.update_in(cx, |bar, window, cx| bar.activate_menu(0, window, cx));
+        draw(cx);
+        let bounds = cx.debug_bounds("MENU_BAR").unwrap();
+        let pitch = px(crate::sizing::UiMetrics::default().menu_row_height() + 1.);
+        let start = point(bounds.left() + px(110.), bounds.bottom() + px(24.));
+        hover(cx, start);
+        // Cross both neighboring triggers before entering the sixth theme.
+        for step in 1..=5 {
+            hover(
+                cx,
+                point(
+                    start.x + px(40.) * step as f32,
+                    start.y + pitch * step as f32,
+                ),
+            );
+        }
+        cx.simulate_click(
+            point(start.x + px(200.), start.y + pitch * 5.),
+            Modifiers::none(),
+        );
+        draw(cx);
+        assert_eq!(choice.get(), Some(5));
+        assert_eq!(bar.read_with(cx, |bar, _| bar.selected_index), None);
+    }
+
+    #[gpui::test]
     fn an_open_menu_owns_the_pointer_over_the_deferred_resize_handles(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let divider_hovered = Rc::new(Cell::new(false));

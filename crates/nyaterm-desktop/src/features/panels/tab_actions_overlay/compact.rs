@@ -15,7 +15,7 @@ use gpui::{
 };
 use nyaterm_core::WorkspaceId;
 use nyaterm_ui::presentation::FittedMenuRows;
-use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollable};
+use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollable, NyaSubmenuAim};
 
 use super::super::TAB_PRESET_COLORS;
 use crate::features::layout::title_bar::session_toolbar::SessionToolbarAction;
@@ -46,6 +46,7 @@ struct TabActionsSubmenuHandlers<OnHover, OnClick> {
 
 struct SessionMenuRows<'a> {
     fitted: FittedMenuRows<'a>,
+    close_on_hover: Option<(NyaSubmenuAim, gpui::WeakEntity<NyaTermApp>)>,
 }
 
 impl SessionMenuRows<'_> {
@@ -65,21 +66,31 @@ impl SessionMenuRows<'_> {
         enabled: bool,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        self.fitted
-            .item(id, label, tab_menu_icon(id), enabled, on_click)
-            .into_any_element()
+        self.enabled_item_with_icon(id, label, tab_menu_icon(id), enabled, on_click)
     }
 
     fn enabled_item_with_icon(
         &mut self,
         id: &'static str,
         label: Cow<'static, str>,
-        icon_path: &'static str,
+        icon_path: Option<&'static str>,
         enabled: bool,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement {
         self.fitted
-            .item(id, label, Some(icon_path), enabled, on_click)
+            .item(id, label, icon_path, enabled, on_click)
+            .when_some(self.close_on_hover.as_ref(), |row, (aim, app)| {
+                let app = app.clone();
+                row.on_hover(aim.on_hover(id, move |hovered, _, cx| {
+                    if *hovered {
+                        _ = app.update(cx, |this, cx| {
+                            if this.session.dialog_clear_tab_actions_submenu() {
+                                cx.notify();
+                            }
+                        });
+                    }
+                }))
+            })
             .into_any_element()
     }
 }
@@ -134,7 +145,7 @@ impl NyaTermApp {
         &mut self,
         palette: ThemePalette,
         state: CompactTabActionsMenuState,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let CompactTabActionsMenuState {
@@ -166,7 +177,18 @@ impl NyaTermApp {
         );
         let max_height = px((viewport_h - 16.).max(0.));
         let font = self.gpui_ui_font().font();
+        let active_submenu = self.session.dialog_tab_actions_submenu();
+        let aim = active_submenu
+            .map(|submenu| {
+                NyaSubmenuAim::new(
+                    SharedString::from(format!("tab-aim-{tab_root_id}-{submenu:?}")),
+                    window,
+                    cx,
+                )
+            })
+            .unwrap_or_default();
         let menu_rows = |min_width| SessionMenuRows {
+            close_on_hover: None,
             fitted: FittedMenuRows::new(
                 window,
                 font.clone(),
@@ -176,7 +198,7 @@ impl NyaTermApp {
             ),
         };
         let mut rows = menu_rows(TAB_ACTIONS_MENU_WIDTH);
-        let active_submenu = self.session.dialog_tab_actions_submenu();
+        rows.close_on_hover = active_submenu.map(|_| (aim.clone(), cx.weak_entity()));
 
         let mut color_row = div().flex_none().p_2().grid().grid_cols(6).gap_1();
         for (name, color) in TAB_PRESET_COLORS {
@@ -449,6 +471,7 @@ impl NyaTermApp {
                 .on_mouse_move(|_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(panel)
+                .child(aim.panel())
                 .into_any_element()
         });
         let (color_submenu, move_window_submenu, ssh_submenu, ai_submenu) =
@@ -511,16 +534,10 @@ impl NyaTermApp {
                             .overflow_y_scrollbar()
                             .flex()
                             .flex_col()
-                            // Keep the shell's padding outside this hitbox so crossing
-                            // the gutter toward a submenu does not close it.
-                            .on_mouse_move(cx.listener(|this, _, _, cx| {
-                                if this.session.dialog_clear_tab_actions_submenu() {
-                                    cx.notify();
-                                }
-                            }))
                             .child(tab_actions_submenu_host(
                                 "tab-actions-color-submenu",
                                 tab_actions_submenu_item(
+                                    &aim,
                                     &mut rows.fitted,
                                     TabActionsSubmenuItem {
                                         id: "tab-ctx-set-color",
@@ -624,6 +641,7 @@ impl NyaTermApp {
                                 this.child(tab_actions_submenu_host(
                                     "tab-actions-ssh-submenu",
                                     tab_actions_submenu_item(
+                                        &aim,
                                         &mut rows.fitted,
                                         TabActionsSubmenuItem {
                                             id: "tab-ctx-ssh-advanced",
@@ -712,7 +730,7 @@ impl NyaTermApp {
                                 this.child(rows.enabled_item_with_icon(
                                     "tab-ctx-rdp-fullscreen",
                                     label,
-                                    icon,
+                                    Some(icon),
                                     availability.rdp_fullscreen,
                                     cx.listener(move |this, _, window, cx| {
                                         this.select_session(rdp_fullscreen_session_id.clone(), cx);
@@ -730,7 +748,7 @@ impl NyaTermApp {
                                 this.child(rows.enabled_item_with_icon(
                                     "tab-ctx-rdp-refit",
                                     t!("remoteDesktop.refitWindow"),
-                                    "icons/session/refit-window.svg",
+                                    Some("icons/session/refit-window.svg"),
                                     availability.rdp_refit,
                                     cx.listener(move |this, _, window, cx| {
                                         this.select_session(rdp_refit_session_id.clone(), cx);
@@ -831,6 +849,7 @@ impl NyaTermApp {
                                 this.child(tab_actions_submenu_host(
                                     "tab-actions-ai-submenu",
                                     tab_actions_submenu_item(
+                                        &aim,
                                         &mut rows.fitted,
                                         TabActionsSubmenuItem {
                                             id: "tab-ctx-ai",
@@ -865,6 +884,7 @@ impl NyaTermApp {
                             .child(tab_actions_submenu_host(
                                 "tab-actions-move-window-submenu",
                                 tab_actions_submenu_item(
+                                    &aim,
                                     &mut rows.fitted,
                                     TabActionsSubmenuItem {
                                         id: "tab-ctx-move-window",
@@ -1098,6 +1118,7 @@ fn tab_actions_submenu_host(
 }
 
 fn tab_actions_submenu_item<OnHover, OnClick>(
+    aim: &NyaSubmenuAim,
     rows: &mut FittedMenuRows<'_>,
     item: TabActionsSubmenuItem,
     handlers: TabActionsSubmenuHandlers<OnHover, OnClick>,
@@ -1114,8 +1135,8 @@ where
         item.active,
     )
     .when(item.enabled, |row| {
-        row.on_mouse_move(|_, _, cx| cx.stop_propagation())
-            .on_hover(handlers.on_hover)
+        row.when(item.active, |row| row.child(aim.trigger()))
+            .on_hover(aim.on_hover(item.id, handlers.on_hover))
             .on_click(handlers.on_click)
     })
     .into_any_element()
@@ -1191,6 +1212,7 @@ mod shared_row_tests {
                 let clicks = self.clicks.clone();
                 let hovers = self.hovers.clone();
                 menu = menu.child(tab_actions_submenu_item(
+                    &nyaterm_ui::NyaSubmenuAim::default(),
                     &mut rows,
                     TabActionsSubmenuItem {
                         id,

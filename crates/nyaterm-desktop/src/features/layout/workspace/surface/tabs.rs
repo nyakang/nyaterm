@@ -1249,7 +1249,7 @@ impl NyaTermApp {
             )),
             new_session_trigger,
             if new_session_menu {
-                self.render_new_session_menu(group_id.as_deref().unwrap_or("main"), cx)
+                self.render_new_session_menu(group_id.as_deref().unwrap_or("main"), window, cx)
                     .into_any_element()
             } else {
                 div().into_any_element()

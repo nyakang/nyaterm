@@ -610,6 +610,26 @@ fn tab_context_submenus_close_over_plain_rows_and_remain_usable_when_entered() {
                 Some(submenu)
             );
 
+            // Cross the Rename row on the way to a lower color swatch.
+            if submenu == TabActionsSubmenu::Color && plain_row == "tab-ctx-rename" {
+                let rename = cx.debug_bounds(plain_row).unwrap();
+                let crossing = gpui::point(rename.right() - gpui::px(12.), rename.center().y);
+                cx.simulate_mouse_move(crossing, None, Default::default());
+                cx.run_until_parked();
+                assert_eq!(
+                    app.read_with(cx, |app, _| app.session.dialog_tab_actions_submenu()),
+                    Some(submenu),
+                    "the diagonal path must not dismiss the color panel"
+                );
+                let panel = cx.debug_bounds("tab-actions-submenu").unwrap();
+                cx.simulate_mouse_move(panel.center(), None, Default::default());
+                cx.advance_clock(std::time::Duration::from_millis(350));
+                assert_eq!(
+                    app.read_with(cx, |app, _| app.session.dialog_tab_actions_submenu()),
+                    Some(submenu)
+                );
+                cx.simulate_mouse_move(trigger_bounds.center(), None, Default::default());
+            }
             let gutter = gpui::point(
                 trigger_bounds.right() + gpui::px(2.),
                 trigger_bounds.center().y,

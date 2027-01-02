@@ -1,6 +1,6 @@
 use nyaterm_i18n::t;
 
-use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollArea};
+use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollArea, NyaSubmenuAim};
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
@@ -595,6 +595,7 @@ impl NyaTermApp {
     pub(in crate::features) fn render_new_session_menu(
         &mut self,
         menu_id_suffix: &str,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
@@ -614,11 +615,22 @@ impl NyaTermApp {
             self.connection_state.connections(),
             self.connection_state.groups(),
         );
+        let aim = all_sessions_open
+            .then(|| {
+                NyaSubmenuAim::new(
+                    SharedString::from(format!("all-sessions-aim-{menu_id_suffix}")),
+                    window,
+                    cx,
+                )
+            })
+            .unwrap_or_default();
         let all_sessions_content = self.render_new_session_all_sessions_level(
             None,
             &visible_group_ids,
             0,
             &menu_id_suffix,
+            &aim,
+            window,
             cx,
         );
         let group_menu_path_empty = self.shell.new_session_group_menu_path().is_empty();
@@ -637,6 +649,7 @@ impl NyaTermApp {
             } else {
                 rgba(0x00000000)
             })
+            .when(all_sessions_open, |row| row.child(aim.trigger()))
             .hover(move |this| this.bg(hover_bg))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if *hovered {
@@ -702,11 +715,14 @@ impl NyaTermApp {
                     .gap_2()
                     .cursor_pointer()
                     .hover(move |this| this.bg(hover_bg))
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if *hovered {
-                            this.close_new_session_all_sessions_menu(cx);
-                        }
-                    }))
+                    .on_hover(aim.on_hover(
+                        "new-session",
+                        cx.listener(|this, hovered: &bool, _, cx| {
+                            if *hovered {
+                                this.close_new_session_all_sessions_menu(cx);
+                            }
+                        }),
+                    ))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_new_session_menu(cx);
                         this.open_connection_editor(None, None, false, window, cx);
@@ -754,6 +770,7 @@ impl NyaTermApp {
                     connection,
                     label,
                     &menu_id_suffix,
+                    &aim,
                     cx,
                 ));
             }
@@ -796,6 +813,7 @@ impl NyaTermApp {
                     connection,
                     label,
                     &menu_id_suffix,
+                    &aim,
                     cx,
                 ));
             }
@@ -830,6 +848,8 @@ impl NyaTermApp {
         visible_group_ids: &HashSet<String>,
         depth: usize,
         menu_id_suffix: &str,
+        parent_aim: &NyaSubmenuAim,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
@@ -846,6 +866,16 @@ impl NyaTermApp {
         let has_groups = !groups.is_empty();
         let no_saved_sessions_label = t!("terminal.noSavedSessions");
         let selected_group_id = self.shell.new_session_group_menu_path().get(depth).cloned();
+        let aim = selected_group_id
+            .as_ref()
+            .map(|id| {
+                NyaSubmenuAim::new(
+                    SharedString::from(format!("group-aim-{menu_id_suffix}-{depth}-{id}")),
+                    window,
+                    cx,
+                )
+            })
+            .unwrap_or_default();
         let has_open_descendant = self.shell.new_session_group_menu_path().len() > depth + 1;
         let submenu_max_height = (self.shell.viewport_size().1 - 32.).clamp(160., 420.);
         let mut menu = div().py_1().flex().flex_col();
@@ -871,6 +901,8 @@ impl NyaTermApp {
                         visible_group_ids,
                         depth + 1,
                         menu_id_suffix,
+                        &aim,
+                        window,
                         cx,
                     )
                 } else {
@@ -882,6 +914,7 @@ impl NyaTermApp {
                     selected,
                     depth,
                     menu_id_suffix,
+                    &aim,
                     cx,
                 );
                 let popover_group_id = group_id.clone();
@@ -921,6 +954,7 @@ impl NyaTermApp {
                     connection,
                     depth,
                     menu_id_suffix,
+                    &aim,
                     cx,
                 ));
             }
@@ -931,6 +965,7 @@ impl NyaTermApp {
                 "new-session-all-sessions-level-{menu_id_suffix}-{depth}"
             )))
             .w(px(NEW_SESSION_SUBMENU_WIDTH))
+            .child(parent_aim.panel())
             .rounded_md()
             .border_1()
             .border_color(rgb(palette.border))
@@ -954,15 +989,21 @@ impl NyaTermApp {
         selected: bool,
         depth: usize,
         menu_id_suffix: &str,
+        aim: &NyaSubmenuAim,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hover_bg = self.shell_surface_color(palette.hover);
         let group_id = group.id.clone();
         let hover_group_id = group_id.clone();
+        let row_id = SharedString::from(format!(
+            "new-session-group-{menu_id_suffix}-{depth}-{group_id}"
+        ));
         div()
-            .id(SharedString::from(format!(
-                "new-session-group-{menu_id_suffix}-{depth}-{group_id}"
-            )))
+            .id(row_id.clone())
+            .debug_selector({
+                let row_id = row_id.clone();
+                move || row_id.to_string()
+            })
             .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
@@ -975,11 +1016,15 @@ impl NyaTermApp {
             })
             .cursor_pointer()
             .hover(move |this| this.bg(hover_bg))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if *hovered {
-                    this.open_new_session_group_menu(hover_group_id.clone(), depth, cx);
-                }
-            }))
+            .when(selected, |row| row.child(aim.trigger()))
+            .on_hover(aim.on_hover(
+                row_id,
+                cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.open_new_session_group_menu(hover_group_id.clone(), depth, cx);
+                    }
+                }),
+            ))
             .child(
                 svg()
                     .size(px(13.))
@@ -1010,6 +1055,7 @@ impl NyaTermApp {
         connection: SavedConnection,
         depth: usize,
         menu_id_suffix: &str,
+        aim: &NyaSubmenuAim,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hover_bg = self.shell_surface_color(palette.hover);
@@ -1022,10 +1068,15 @@ impl NyaTermApp {
             connection.kind_label(),
         );
         let label = connection.name.clone();
+        let row_id = SharedString::from(format!(
+            "new-session-all-connection-{menu_id_suffix}-{connection_id}"
+        ));
         div()
-            .id(SharedString::from(format!(
-                "new-session-all-connection-{menu_id_suffix}-{connection_id}"
-            )))
+            .id(row_id.clone())
+            .debug_selector({
+                let row_id = row_id.clone();
+                move || row_id.to_string()
+            })
             .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
@@ -1033,11 +1084,14 @@ impl NyaTermApp {
             .gap_2()
             .cursor_pointer()
             .hover(move |this| this.bg(hover_bg))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if *hovered {
-                    this.truncate_new_session_group_menu(depth, cx);
-                }
-            }))
+            .on_hover(aim.on_hover(
+                row_id,
+                cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.truncate_new_session_group_menu(depth, cx);
+                    }
+                }),
+            ))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.close_new_session_menu(cx);
                 if let Some(connection) = this
@@ -1100,12 +1154,13 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn new_session_connection_row(
+    fn new_session_connection_row(
         &mut self,
         palette: ThemePalette,
         connection: SavedConnection,
         label: String,
         menu_id_suffix: &str,
+        aim: &NyaSubmenuAim,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let hover_bg = self.shell_surface_color(palette.hover);
@@ -1117,10 +1172,10 @@ impl NyaTermApp {
                 .filter(|icon| !icon.trim().is_empty()),
             connection.kind_label(),
         );
+        let row_id =
+            SharedString::from(format!("new-session-conn-{menu_id_suffix}-{connection_id}"));
         div()
-            .id(SharedString::from(format!(
-                "new-session-conn-{menu_id_suffix}-{connection_id}"
-            )))
+            .id(row_id.clone())
             .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
@@ -1128,11 +1183,14 @@ impl NyaTermApp {
             .gap_2()
             .cursor_pointer()
             .hover(move |this| this.bg(hover_bg))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if *hovered {
-                    this.close_new_session_all_sessions_menu(cx);
-                }
-            }))
+            .on_hover(aim.on_hover(
+                row_id,
+                cx.listener(|this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.close_new_session_all_sessions_menu(cx);
+                    }
+                }),
+            ))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.close_new_session_menu(cx);
                 if let Some(connection) = this
@@ -1247,6 +1305,84 @@ mod tests {
             dynamic_tab_title: false,
         };
         connection
+    }
+
+    #[test]
+    fn new_session_submenu_survives_crossing_another_group() {
+        use crate::features::NyaTermApp;
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::test_support::TestConfigDir;
+        use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
+
+        struct Host(Entity<NyaTermApp>);
+
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.0.update(cx, |app, cx| {
+                    div()
+                        .size_full()
+                        .child(app.render_new_session_menu("test", window, cx))
+                })
+            }
+        }
+
+        let root = TestConfigDir::new("nyaterm-group-aim");
+        let mut cx = gpui::TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "active");
+        app.update(&mut cx, |app, cx| {
+            app.sync_component_theme(cx);
+            app.connection_state.replace_loaded(
+                vec![
+                    connection("one", "One", Some("a"), 0),
+                    connection("two", "Two", Some("a"), 1),
+                    connection("three", "Three", Some("a"), 2),
+                    connection("other", "Other", Some("b"), 0),
+                ],
+                vec![group("a", "A", None, 0), group("b", "B", None, 1)],
+            );
+            app.shell.open_new_session_all_sessions();
+        });
+        let view = app.clone();
+        let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
+            cx.observe(&view, |_, _, cx| cx.notify()).detach();
+            Host(view)
+        });
+        cx.simulate_resize(gpui::size(px(1100.), px(640.)));
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            for _ in 0..2 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+        draw(cx);
+        let first = cx.debug_bounds("new-session-group-test-0-a").unwrap();
+        cx.simulate_mouse_move(first.center(), None, Default::default());
+        draw(cx);
+        let second = cx.debug_bounds("new-session-group-test-0-b").unwrap();
+        let target = cx
+            .debug_bounds("new-session-all-connection-test-three")
+            .unwrap();
+        let crossing = gpui::point(second.right() - px(24.), second.center().y);
+        cx.simulate_mouse_move(crossing, None, Default::default());
+        draw(cx);
+        assert!(
+            cx.debug_bounds("new-session-all-connection-test-three")
+                .is_some()
+        );
+        cx.simulate_mouse_move(target.center(), None, Default::default());
+        cx.advance_clock(std::time::Duration::from_millis(350));
+        draw(cx);
+        assert!(
+            cx.debug_bounds("new-session-all-connection-test-three")
+                .is_some()
+        );
+        cx.simulate_mouse_move(second.center(), None, Default::default());
+        draw(cx);
+        assert!(
+            cx.debug_bounds("new-session-all-connection-test-other")
+                .is_some()
+        );
     }
 
     #[test]

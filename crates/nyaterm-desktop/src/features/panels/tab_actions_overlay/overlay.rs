@@ -95,7 +95,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn tab_actions_overlay(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         if let Some(target @ crate::features::shell::tab_mouse::TabActionTarget::Start { .. }) =

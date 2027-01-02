@@ -90,8 +90,8 @@ pub use input::{
 };
 pub use markdown::NyaMarkdown;
 pub use menu::{
-    NyaContextMenu, NyaDropdownMenu, NyaMenuAnchor, NyaMenuItem, nya_popup_is_active,
-    nya_popup_menu_is_active, nya_popup_obscures_native_surface,
+    NyaContextMenu, NyaDropdownMenu, NyaMenuAnchor, NyaMenuItem, NyaSubmenuAim,
+    nya_popup_is_active, nya_popup_menu_is_active, nya_popup_obscures_native_surface,
 };
 pub use native_overlay::{
     enable_native_child_overlays, nya_modal_overlay, nya_passive_overlay, nya_region_overlay,
