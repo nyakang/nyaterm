@@ -905,7 +905,9 @@ impl NyaTermApp {
             .h_full()
             .w_full()
             .flex()
-            .when(modern && !integrated_tabs, |this| this.items_center())
+            .when(modern && !integrated_tabs, |this| {
+                this.items_end().gap(px(2.))
+            })
             .when(modern && integrated_tabs, |this| {
                 this.items_center().gap(px(2.)).px(px(2.))
             })
@@ -1044,12 +1046,8 @@ impl NyaTermApp {
                     .h_full()
                     .min_w(px(SESSION_TAB_END_DROP_TARGET_MIN_WIDTH))
                     .flex_1()
-                    .when(!integrated_tabs, |this| {
-                        this.border_b_1().border_color(if modern {
-                            rgba(palette.divider_border_rgba())
-                        } else {
-                            rgb(palette.border).into()
-                        })
+                    .when(!integrated_tabs && !modern, |this| {
+                        this.border_b_1().border_color(rgb(palette.border))
                     })
                     .children(title_drag_space)
                     .hover(move |this| this.bg(shell_hover_bg))
@@ -1085,12 +1083,8 @@ impl NyaTermApp {
                     )))
                     .h_full()
                     .flex_1()
-                    .when(!integrated_tabs, |this| {
-                        this.border_b_1().border_color(if modern {
-                            rgba(palette.divider_border_rgba())
-                        } else {
-                            rgb(palette.border).into()
-                        })
+                    .when(!integrated_tabs && !modern, |this| {
+                        this.border_b_1().border_color(rgb(palette.border))
                     })
                     .children(title_drag_space)
                     .drag_over::<WorkspaceTabDragPayload>(move |this, _, _, _| {
@@ -1135,10 +1129,7 @@ impl NyaTermApp {
                     .border_color(rgb(palette.border))
             })
             .when(!integrated_tabs && modern, |this| {
-                this.pr(px(4.))
-                    .gap(px(2.))
-                    .border_b_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
+                this.pr(px(4.)).gap(px(2.))
             });
 
         if show_open_tabs_menu {

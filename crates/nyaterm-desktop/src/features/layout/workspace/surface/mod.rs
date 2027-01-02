@@ -39,7 +39,6 @@ impl NyaTermApp {
         let palette = self.theme_palette();
         let integrated = self.workspace_title_tabs_integrated();
         if self.workspace_modern_chrome() {
-            let seam = rgba(palette.divider_border_rgba());
             if integrated {
                 tab.h(px((self.workspace_tab_height() - 6.).max(24.)))
                     .rounded(px(6.))
@@ -50,17 +49,17 @@ impl NyaTermApp {
                     })
                     .when(!active, |this| this.bg(inactive_bg))
             } else if active {
-                // Full strip height breaking the bottom hairline so the active
-                // tab connects cleanly into the content surface below.
+                // Full strip height with zero top gap; the first tab lets the
+                // outer rounded card clip its top-left corner without leaking strip grey.
                 tab.h(px(self.workspace_tab_item_height()))
-                    .border_r_1()
-                    .when(index > 0, |this| this.border_l_1())
-                    .border_color(seam)
+                    .when(index > 0, |this| this.rounded_tl(px(6.)))
+                    .rounded_tr(px(6.))
                     .bg(active_bg)
             } else {
-                tab.h(px(self.workspace_tab_item_height()))
-                    .border_b_1()
-                    .border_color(seam)
+                tab.h(px((self.workspace_tab_item_height() - 6.).max(22.)))
+                    .my(px(3.))
+                    .when(index == 0, |this| this.ml(px(3.)))
+                    .rounded(px(6.))
                     .bg(inactive_bg)
             }
         } else {
