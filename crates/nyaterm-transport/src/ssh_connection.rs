@@ -8,6 +8,7 @@ use crate::{
     connection_attempt, ssh_agent, ssh_agent_broker,
 };
 use crate::{SshAgentStoredKeyProvider, SshHostKeyVerifier, SshProxyConfig};
+use nyaterm_core::diagnostics::log_host_port_id;
 use russh::keys::PublicKeyBase64;
 use russh::{Disconnect, client};
 use std::collections::HashMap;
@@ -264,8 +265,7 @@ impl SshMultiplexHandle {
         }
         tracing::info!(
             stage = "ssh_multiplex_disconnect",
-            host = self.inner.info.host.as_str(),
-            port = self.inner.info.port,
+            target_id = %log_host_port_id(&self.inner.info.host, self.inner.info.port),
             "disconnecting a multiplexed SSH connection"
         );
         let target = self.inner.target.clone();
@@ -709,8 +709,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
         .map_err(|_| anyhow::anyhow!("SSH ProxyJump target connection timed out"))??;
         tracing::debug!(
             stage = "transport",
-            host = %config.host,
-            port = config.port,
+            target_id = %log_host_port_id(&config.host, config.port),
             profile = ?config.profile,
             via_jump = true,
             elapsed_ms = transport_started.elapsed().as_millis(),
@@ -728,8 +727,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
         tracing::debug!(
             stage = "authentication",
             elapsed_ms = auth_started.elapsed().as_millis(),
-            host = %config.host,
-            port = config.port,
+            target_id = %log_host_port_id(&config.host, config.port),
             profile = ?config.profile,
             via_jump = true,
             "SSH authentication completed"
@@ -753,8 +751,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     tracing::debug!(
         stage = "transport",
         elapsed_ms = transport_started.elapsed().as_millis(),
-        host = %config.host,
-        port = config.port,
+        target_id = %log_host_port_id(&config.host, config.port),
         profile = ?config.profile,
         via_jump = false,
         "SSH transport established"
@@ -767,8 +764,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     tracing::debug!(
         stage = "authentication",
         elapsed_ms = auth_started.elapsed().as_millis(),
-        host = %config.host,
-        port = config.port,
+        target_id = %log_host_port_id(&config.host, config.port),
         profile = ?config.profile,
         via_jump = false,
         "SSH authentication completed"
@@ -1023,7 +1019,7 @@ impl client::Handler for SshClientHandler {
             Ok(decision) => decision,
             Err(error) => {
                 tracing::warn!(
-                    host = %self.host,
+                    target_id = %log_host_port_id(&self.host, self.port),
                     panicked = error.is_panic(),
                     cancelled = error.is_cancelled(),
                     "SSH host key verification task failed"
@@ -1034,8 +1030,7 @@ impl client::Handler for SshClientHandler {
         tracing::debug!(
             stage = "host_key_verification",
             elapsed_ms = verify_started.elapsed().as_millis(),
-            host = %self.host,
-            port = self.port,
+            target_id = %log_host_port_id(&self.host, self.port),
             "SSH host key verification finished (including prompt wait)"
         );
         match decision {

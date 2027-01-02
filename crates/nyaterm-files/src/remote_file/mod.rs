@@ -7,6 +7,7 @@ use crate::sftp_transfer_types::{
     SftpDuplicateDecision, SftpDuplicatePolicy, SftpDuplicateRequest, SftpPathTransferOptions,
     SftpTransferDirection, SftpTransferOptions, SftpTransferProgress, SftpTransferSummary,
 };
+use nyaterm_core::diagnostics::log_redacted_id;
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
 use std::collections::HashSet;
 use std::fs;
@@ -466,12 +467,13 @@ impl RemoteFileService {
         }
 
         let endpoint_key = self.endpoint_key();
+        let endpoint_id = log_redacted_id("remote_file_endpoint", &endpoint_key);
         let cached = self.preference_store.as_ref().and_then(|store| {
             match store.load_backend(&endpoint_key) {
                 Ok(value) => value.map(|value| value.backend),
                 Err(error) => {
                     tracing::warn!(
-                        endpoint = %endpoint_key,
+                        endpoint_id = %endpoint_id,
                         stage = "cache_read",
                         error = %error,
                         "remote file backend cache read failed"
@@ -486,7 +488,7 @@ impl RemoteFileService {
                 BackendProbeStage::Full => "full_probe",
             };
             tracing::info!(
-                endpoint = %endpoint_key,
+                endpoint_id = %endpoint_id,
                 backend = candidate.cache_name(),
                 stage = stage_name,
                 "probing remote file backend"
@@ -494,7 +496,7 @@ impl RemoteFileService {
             let result = self.probe(candidate);
             if let Err(error) = result.as_ref() {
                 tracing::info!(
-                    endpoint = %endpoint_key,
+                    endpoint_id = %endpoint_id,
                     backend = candidate.cache_name(),
                     stage = "probe_failed",
                     error = %error,
@@ -515,7 +517,7 @@ impl RemoteFileService {
                 && let Err(error) = store.save_backend(&endpoint_key, &preference)
             {
                 tracing::warn!(
-                    endpoint = %endpoint_key,
+                    endpoint_id = %endpoint_id,
                     backend = selection.backend.cache_name(),
                     stage = "cache_write",
                     error = %error,
@@ -524,7 +526,7 @@ impl RemoteFileService {
             }
         }
         tracing::info!(
-            endpoint = %endpoint_key,
+            endpoint_id = %endpoint_id,
             backend = selection.backend.cache_name(),
             stage = "selected",
             "remote file backend selected"
@@ -568,13 +570,13 @@ impl RemoteFileService {
     /// Everything that would need the user is excluded here, because nothing on
     /// this path can ask them.
     fn companion_for(&self, refused: &anyhow::Error) -> Option<SftpService> {
-        let endpoint = self.endpoint_key();
+        let endpoint_id = log_redacted_id("remote_file_endpoint", &self.endpoint_key());
         if !channel_open_refused(refused) {
             return None;
         }
         if let Some(reason) = self.companion_blocker() {
             tracing::warn!(
-                endpoint = %endpoint,
+                endpoint_id = %endpoint_id,
                 stage = "sftp_companion_blocked",
                 reason,
                 "a dedicated file connection is not possible for this session"
@@ -590,7 +592,7 @@ impl RemoteFileService {
         }
         if route.companion.is_none() {
             tracing::info!(
-                endpoint = %endpoint,
+                endpoint_id = %endpoint_id,
                 stage = "sftp_companion",
                 error = %refused,
                 "this connection refuses an extra channel; files move to a dedicated one"

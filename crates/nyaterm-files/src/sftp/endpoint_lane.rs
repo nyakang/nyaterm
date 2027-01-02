@@ -16,6 +16,7 @@
 //! companion connection that has no multiplex handle to watch.
 
 use super::{OpenSftpSession, force_close_sftp_session};
+use nyaterm_core::diagnostics::log_redacted_id;
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
 use std::collections::HashMap;
 use std::sync::{
@@ -68,8 +69,8 @@ pub(super) struct EndpointKey {
 }
 
 impl EndpointKey {
-    pub(super) fn label(&self) -> &str {
-        &self.value
+    pub(super) fn log_id(&self) -> String {
+        log_redacted_id("sftp_endpoint", &self.value)
     }
 
     pub(super) fn from_config(config: &SshSessionConfig) -> Self {
@@ -254,7 +255,7 @@ pub(super) async fn acquire(candidate: Option<&EndpointKey>, intent: SlotIntent)
             SlotIntent::Parallel => {
                 tracing::warn!(
                     stage = "sftp_lane_parallel",
-                    endpoint = key.label(),
+                    endpoint_id = %key.log_id(),
                     "opening a second SFTP channel on an endpoint that already has one"
                 );
                 return unowned();
@@ -265,7 +266,7 @@ pub(super) async fn acquire(candidate: Option<&EndpointKey>, intent: SlotIntent)
                     _ => {
                         tracing::warn!(
                             stage = "sftp_lane_contended",
-                            endpoint = key.label(),
+                            endpoint_id = %key.log_id(),
                             "the endpoint's channel stayed busy; opening a private SFTP channel"
                         );
                         return unowned();
@@ -350,7 +351,7 @@ pub(super) fn retain(mut session: OpenSftpSession) -> Option<OpenSftpSession> {
         // dropped when its connection or its service ends instead.
         tracing::debug!(
             stage = "sftp_lane_keep",
-            endpoint = key.label(),
+            endpoint_id = %key.log_id(),
             "keeping the channel that holds its connection open"
         );
         return None;
@@ -515,5 +516,27 @@ mod tests {
         assert_ne!(base, EndpointKey::from_config(&other_port));
         assert_ne!(base, EndpointKey::from_config(&other_host));
         assert_ne!(base, EndpointKey::from_config(&routed));
+    }
+
+    #[test]
+    fn log_id_hashes_endpoint_without_exposing_host_user_or_route() {
+        let mut routed = config();
+        routed.proxy_jump = Some(Box::new(SshSessionConfig {
+            host: "bastion.internal.example".into(),
+            username: "jumpuser".into(),
+            ..SshSessionConfig::default()
+        }));
+
+        let first = EndpointKey::from_config(&routed).log_id();
+        let second = EndpointKey::from_config(&routed).log_id();
+        let other = EndpointKey::from_config(&config()).log_id();
+
+        assert_eq!(first, second);
+        assert_ne!(first, other);
+        assert_eq!(first.len(), 12);
+        assert!(!first.contains("10.226.0.9"));
+        assert!(!first.contains("admin"));
+        assert!(!first.contains("bastion"));
+        assert!(!first.contains("jumpuser"));
     }
 }

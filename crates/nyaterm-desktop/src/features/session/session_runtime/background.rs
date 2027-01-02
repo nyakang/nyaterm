@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
 use gpui::Context;
+use nyaterm_core::diagnostics::log_redacted_id;
 use nyaterm_core::{AiExecutionProfile, SavedConnection, uuid};
 use nyaterm_transport::{
     LocalSessionConfig, SerialSessionConfig, SessionInfo, SessionKind, SessionManager,
@@ -1270,10 +1271,11 @@ impl NyaTermApp {
                 let request_to_ui_duration = requested_at
                     .map(|requested_at| requested_at.elapsed())
                     .unwrap_or(worker_duration + worker_to_ui_duration + ui_register_duration);
+                let connection_tag = log_redacted_id("connection_name", &connection_name);
                 tracing::debug!(
                     diagnostic = "session_start",
                     request_id = %request_id,
-                    connection_name = %connection_name,
+                    connection_tag = %connection_tag,
                     kind = %session_kind_label(kind),
                     session_id = %session_id,
                     worker_duration_ms = worker_duration.as_millis(),
@@ -1290,7 +1292,7 @@ impl NyaTermApp {
                     tracing::warn!(
                         diagnostic = "session_start",
                         request_id = %request_id,
-                        connection_name = %connection_name,
+                        connection_tag = %connection_tag,
                         kind = %session_kind_label(kind),
                         session_id = %session_id,
                         worker_duration_ms = worker_duration.as_millis(),
@@ -1350,10 +1352,11 @@ impl NyaTermApp {
                 let request_to_ui_duration = requested_at
                     .map(|requested_at| requested_at.elapsed())
                     .unwrap_or(worker_duration + worker_to_ui_duration);
+                let connection_tag = log_redacted_id("connection_name", &connection_name);
                 tracing::warn!(
                     diagnostic = "session_start",
                     request_id = %request_id,
-                    connection_name = %connection_name,
+                    connection_tag = %connection_tag,
                     kind = %session_kind_label(kind),
                     worker_duration_ms = worker_duration.as_millis(),
                     worker_to_ui_ms = worker_to_ui_duration.as_millis(),

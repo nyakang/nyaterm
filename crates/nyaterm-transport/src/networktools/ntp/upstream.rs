@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
+use nyaterm_core::diagnostics::log_host_port_id;
 use nyaterm_core::models::networktools::{NtpSettings, NtpUpstream};
 
 use super::packet::{self, Reply};
@@ -299,12 +300,13 @@ fn run(shared: Arc<Shared>, stop: Arc<AtomicBool>, own_address: SocketAddr) {
             if denied.contains(&index) {
                 continue;
             }
+            let upstream_id = log_host_port_id(&upstream.host, upstream.port);
             let address = match resolve(upstream, &mut resolved) {
                 Ok(address) => address,
                 Err(error) => {
                     tracing::debug!(
                         target: "nyaterm::networktools::ntp",
-                        upstream = upstream.host.as_str(),
+                        upstream_id = %upstream_id,
                         %error,
                         "upstream could not be resolved"
                     );
@@ -314,7 +316,7 @@ fn run(shared: Arc<Shared>, stop: Arc<AtomicBool>, own_address: SocketAddr) {
             if is_self(address, own_address) {
                 tracing::warn!(
                     target: "nyaterm::networktools::ntp",
-                    upstream = upstream.host.as_str(),
+                    upstream_id = %upstream_id,
                     "upstream resolves to this listener; ignoring it"
                 );
                 denied.insert(index);
@@ -325,7 +327,7 @@ fn run(shared: Arc<Shared>, stop: Arc<AtomicBool>, own_address: SocketAddr) {
                 Err(Rejection::KissDenied) => {
                     tracing::warn!(
                         target: "nyaterm::networktools::ntp",
-                        upstream = upstream.host.as_str(),
+                        upstream_id = %upstream_id,
                         "upstream asked us to stop; disabling it for this run"
                     );
                     denied.insert(index);
@@ -336,7 +338,7 @@ fn run(shared: Arc<Shared>, stop: Arc<AtomicBool>, own_address: SocketAddr) {
                 Err(error) => {
                     tracing::debug!(
                         target: "nyaterm::networktools::ntp",
-                        upstream = upstream.host.as_str(),
+                        upstream_id = %upstream_id,
                         %error,
                         "upstream reply rejected"
                     );

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nyaterm_core::DecryptedOtpEntry;
+use nyaterm_core::diagnostics::log_host_port_id;
 
 use crate::models::event_wake::{ANY_INTEREST, EventWake};
 use nyaterm_store::{KnownHostCheck, StoreBlockingClient, StoreDomain};
@@ -53,7 +54,7 @@ impl SshHostKeyVerifier for NativeHostKeyVerifier {
         tracing::debug!(
             stage = "known_hosts_check",
             elapsed_ms = started.elapsed().as_millis(),
-            host = %host_key.host_identifier,
+            target_id = %log_host_port_id(&host_key.host, host_key.port),
             accepted = matches!(decision, Ok(SshHostKeyDecision::Accept)),
             "SSH known_hosts verification completed (including prompt wait)"
         );

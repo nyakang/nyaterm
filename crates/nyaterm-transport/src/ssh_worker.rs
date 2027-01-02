@@ -21,6 +21,7 @@ use crate::{
     SshSessionProfile, connection_attempt, prepare_x11_forwarding, ssh_mailbox,
     ssh_shell_integration, tmux,
 };
+use nyaterm_core::diagnostics::log_host_port_id;
 use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
 use russh::{ChannelMsg, Disconnect, client};
 use std::collections::{HashMap, VecDeque};
@@ -362,7 +363,7 @@ pub(crate) async fn run_deferred_ssh_worker(
                 tracing::debug!(
                     stage = "pending_shell_ready",
                     elapsed_ms = started.elapsed().as_millis(),
-                    host = %config.host,
+                    target_id = %log_host_port_id(&config.host, config.port),
                     "SSH transport + auth done, notifying readiness"
                 );
                 if !confirm_ssh_registration(&ready_tx, registered_rx, None).await {
@@ -1109,8 +1110,7 @@ pub(crate) async fn open_pending_ssh_shell(
     let started = Instant::now();
     tracing::debug!(
         stage = "connection",
-        host = %config.host,
-        port = config.port,
+        target_id = %log_host_port_id(&config.host, config.port),
         profile = ?config.profile,
         multiplexed = multiplex.is_some(),
         "opening SSH transport"
@@ -1156,8 +1156,7 @@ pub(crate) async fn open_pending_ssh_shell(
             stage = "transport_ready",
             elapsed_ms = started.elapsed().as_millis(),
             x11_prepare_ms = after_x11_ms,
-            host = %config.host,
-            port = config.port,
+            target_id = %log_host_port_id(&config.host, config.port),
             "SSH transport and authentication ready"
         );
         (SshShellHandle::Dedicated(handle), jump_handles, true)
@@ -1241,8 +1240,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     tracing::debug!(
         stage = "interactive-channel",
         total_elapsed_ms = started.elapsed().as_millis(),
-        host = %config.host,
-        port = config.port,
+        target_id = %log_host_port_id(&config.host, config.port),
         profile = ?config.profile,
         "opened SSH session channel"
     );
@@ -1329,8 +1327,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
             tracing::debug!(
                 stage = "pty",
                 total_elapsed_ms = started.elapsed().as_millis(),
-                host = %config.host,
-                port = config.port,
+                target_id = %log_host_port_id(&config.host, config.port),
                 profile = ?config.profile,
                 term = %config.term,
                 cols = dimensions.cols,
@@ -1343,8 +1340,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
             tracing::warn!(
                 stage = "pty",
                 total_elapsed_ms = started.elapsed().as_millis(),
-                host = %config.host,
-                port = config.port,
+                target_id = %log_host_port_id(&config.host, config.port),
                 profile = ?config.profile,
                 term = %config.term,
                 "SSH PTY request was denied; continuing to shell request without PTY"
@@ -1397,8 +1393,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     tracing::debug!(
         stage = "shell",
         total_elapsed_ms = started.elapsed().as_millis(),
-        host = %config.host,
-        port = config.port,
+        target_id = %log_host_port_id(&config.host, config.port),
         profile = ?config.profile,
         "SSH shell accepted"
     );
@@ -1470,8 +1465,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     tracing::debug!(
         stage = "integration",
         total_elapsed_ms = started.elapsed().as_millis(),
-        host = %config.host,
-        port = config.port,
+        target_id = %log_host_port_id(&config.host, config.port),
         profile = ?config.profile,
         cwd_follow_mode = ?cwd_follow_mode,
         shell_detected = shell_kind.is_some(),

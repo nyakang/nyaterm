@@ -183,9 +183,10 @@ impl SftpSessionFactory {
         if let Some(mut session) = slot.take_channel() {
             // The reused channel keeps the slot: it is in use again, so nothing
             // else may open a second channel on this endpoint meanwhile.
+            let endpoint_id = lane.as_ref().map(endpoint_lane::EndpointKey::log_id);
             tracing::debug!(
                 stage = "sftp_channel_reuse",
-                endpoint = lane.as_ref().map_or("", endpoint_lane::EndpointKey::label),
+                endpoint_id = endpoint_id.as_deref(),
                 "reusing the endpoint's retained SFTP channel"
             );
             session.lane_permit = slot.permit();
@@ -194,7 +195,7 @@ impl SftpSessionFactory {
         if let Some(key) = lane.as_ref() {
             tracing::debug!(
                 stage = "sftp_channel_open",
-                endpoint = key.label(),
+                endpoint_id = %key.log_id(),
                 "opening a new SFTP subsystem"
             );
         }

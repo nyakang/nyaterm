@@ -13,6 +13,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
+use nyaterm_core::diagnostics::log_redacted_id;
 use nyaterm_core::models::networktools::{DEFAULT_TELNET_COLS, DEFAULT_TELNET_ROWS};
 
 use super::codec::{Decoder, InputNormalizer, Options};
@@ -77,9 +78,10 @@ pub(super) async fn serve(
     let term = options.term().to_string();
     let settings = context.settings.clone();
     let directory = context.shell_dir.clone();
+    let peer_id = log_redacted_id("telnet_peer", &peer.to_string());
     tracing::info!(
         target: "nyaterm::networktools::telnet",
-        peer = %peer,
+        peer_id = %peer_id,
         "telnet shell session opened"
     );
     let opened =
@@ -89,7 +91,7 @@ pub(super) async fn serve(
         Ok(Err(error)) => {
             tracing::warn!(
                 target: "nyaterm::networktools::telnet",
-                peer = %peer,
+                peer_id = %peer_id,
                 %error,
                 "telnet shell could not start"
             );
@@ -146,7 +148,7 @@ pub(super) async fn serve(
     let _ = tokio::time::timeout(Duration::from_secs(1), writer_task).await;
     tracing::info!(
         target: "nyaterm::networktools::telnet",
-        peer = %peer,
+        peer_id = %peer_id,
         "telnet shell session closed"
     );
 }
