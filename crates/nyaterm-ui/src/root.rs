@@ -554,8 +554,15 @@ mod tests {
     }
 
     #[gpui::test]
-    fn nya_root_renders_component_dialog_layer(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+    fn dialogs_and_custom_prompts_match_the_menu_surface(cx: &mut TestAppContext) {
+        let palette = crate::theme_palette("github-dark");
+        cx.update(|cx| {
+            crate::apply_component_theme(palette, font("Inter"), px(14.), cx);
+            cx.set_reduce_motion(true);
+        });
+        let background = gpui::rgb(palette.surface);
+        let mut prompt = crate::dialog::prompt_shell(div(), palette);
+        assert_eq!(prompt.style().background, Some(background.into()));
 
         let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|_| RootContentFixture);
@@ -577,6 +584,17 @@ mod tests {
         draw(cx);
 
         assert!(cx.debug_bounds("nya-dialog-content").is_some());
+        cx.update(|window, _| {
+            let quads = window.painted_quads();
+            assert!(
+                quads
+                    .iter()
+                    .any(|quad| quad.background == gpui::Background::from(background))
+            );
+            assert!(!quads.iter().any(|quad| {
+                quad.background == gpui::Background::from(gpui::rgb(palette.floating))
+            }));
+        });
     }
 
     #[gpui::test]

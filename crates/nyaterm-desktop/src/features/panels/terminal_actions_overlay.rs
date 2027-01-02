@@ -103,7 +103,7 @@ impl NyaTermApp {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(palette.muted_text_on(palette.floating)))
+                                            .text_color(rgb(palette.muted_text_on(palette.surface)))
                                             .child(summary),
                                     ),
                             )

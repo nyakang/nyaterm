@@ -8,7 +8,7 @@ use gpui::{
     SharedString, Styled as _, Window, WindowId, div, px,
 };
 use gpui_kit::component::{
-    DialogHandle, Disableable as _, WindowExt as _,
+    ActiveTheme as _, DialogHandle, Disableable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{Confirm, Dialog, DialogButtonProps, DialogClose, DialogFooter},
 };
@@ -37,7 +37,7 @@ impl Backdrop {
 
 /// Shell for custom prompts which must retain their own focus and dismissal policy.
 pub fn prompt_shell<E: gpui::Styled>(element: E, palette: crate::ThemePalette) -> E {
-    let surface = palette.surface_colors(crate::visual::SurfaceRole::Floating);
+    let surface = palette.surface_colors(crate::visual::SurfaceRole::Surface);
     element
         .rounded(crate::visual::radius::DIALOG)
         .border_1()
@@ -98,13 +98,13 @@ impl NyaDialogHandle {
 
 impl NyaDialog {
     fn from_component(inner: Dialog, cx: &App) -> Self {
-        let colors = crate::visual::FloatingColors::current(cx);
+        let theme = cx.theme();
         Self {
             inner: inner
                 .rounded(crate::visual::radius::DIALOG)
                 .p(px(crate::visual::space::DIALOG))
-                .bg(gpui::rgb(colors.surface.background))
-                .text_color(gpui::rgb(colors.surface.text)),
+                .bg(theme.popover)
+                .text_color(theme.popover_foreground),
         }
     }
 
