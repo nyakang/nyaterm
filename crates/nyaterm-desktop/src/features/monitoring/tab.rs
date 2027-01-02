@@ -213,7 +213,7 @@ impl NyaTermApp {
                 }
             }),
         )
-        .when(selected, |this| {
+        .when(selected && !self.workspace_modern_chrome(), |this| {
             this.child(
                 div()
                     .absolute()
@@ -271,6 +271,7 @@ impl NyaTermApp {
                 t!("common.close"),
             )
             .active(selected)
+            .modern(self.workspace_modern_chrome())
             .on_click(cx.listener(move |app, _, _, cx| {
                 app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
             })),

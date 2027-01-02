@@ -137,6 +137,7 @@ impl NyaTermApp {
                 }),
             )
             .when(selected, |this| {
+                let modern = self.workspace_modern_chrome();
                 this.child(
                     div()
                         .debug_selector(|| "settings-tab-active".into())
@@ -145,7 +146,11 @@ impl NyaTermApp {
                         .left_0()
                         .right_0()
                         .h(px(2.))
-                        .bg(rgb(palette.primary)),
+                        .bg(if modern {
+                            rgba(0x00000000)
+                        } else {
+                            rgb(palette.primary)
+                        }),
                 )
             })
             .child(
@@ -192,6 +197,7 @@ impl NyaTermApp {
                 NyaTabCloseButton::new("settings-tab-close", tab_group, palette, close_label)
                     .active(selected)
                     .dirty(dirty)
+                    .modern(self.workspace_modern_chrome())
                     .on_click(cx.listener(move |app, _, window, cx| {
                         app.request_settings_tab_close(window, cx);
                     })),

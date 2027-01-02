@@ -230,6 +230,7 @@ impl NyaTermApp {
         .child(
             NyaTabCloseButton::new("close", group, palette, t!("common.close"))
                 .active(selected)
+                .modern(self.workspace_modern_chrome())
                 .on_click(cx.listener(move |app, _, _, cx| {
                     cx.stop_propagation();
                     app.close_plugin_details(&key, cx);

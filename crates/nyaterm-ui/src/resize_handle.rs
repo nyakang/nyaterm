@@ -44,7 +44,21 @@ pub fn horizontal_resize_handle_visual(
     dragging: bool,
     highlighted: bool,
 ) -> gpui::Div {
-    horizontal_resize_handle_visual_impl(palette, dragging, highlighted, true)
+    horizontal_resize_handle_visual_impl(palette, dragging, highlighted, Some(rgb(palette.border)))
+}
+
+/// Same hit strip with a low-noise resting divider line for Modern nested panels.
+pub fn horizontal_resize_handle_subtle(
+    palette: ThemePalette,
+    dragging: bool,
+    highlighted: bool,
+) -> gpui::Div {
+    horizontal_resize_handle_visual_impl(
+        palette,
+        dragging,
+        highlighted,
+        Some(rgba(palette.divider_border_rgba())),
+    )
 }
 
 /// Same hit strip without the resting divider line. Use it where the dragged
@@ -55,14 +69,14 @@ pub fn horizontal_resize_handle_borderless(
     dragging: bool,
     highlighted: bool,
 ) -> gpui::Div {
-    horizontal_resize_handle_visual_impl(palette, dragging, highlighted, false)
+    horizontal_resize_handle_visual_impl(palette, dragging, highlighted, None)
 }
 
 fn horizontal_resize_handle_visual_impl(
     palette: ThemePalette,
     dragging: bool,
     highlighted: bool,
-    idle_line: bool,
+    idle_color: Option<gpui::Rgba>,
 ) -> gpui::Div {
     div()
         .relative()
@@ -71,7 +85,7 @@ fn horizontal_resize_handle_visual_impl(
         .mb(px(-2.))
         .w_full()
         .flex_none()
-        .when(idle_line, |this| {
+        .when_some(idle_color, |this, color| {
             this.child(
                 div()
                     .absolute()
@@ -79,7 +93,7 @@ fn horizontal_resize_handle_visual_impl(
                     .right_0()
                     .top(px(2.))
                     .h(px(1.))
-                    .bg(rgb(palette.border)),
+                    .bg(color),
             )
         })
         .child(

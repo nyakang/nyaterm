@@ -136,6 +136,7 @@ impl NyaTermApp {
                 }),
             )
             .when(selected, |this| {
+                let modern = self.workspace_modern_chrome();
                 this.child(
                     div()
                         .debug_selector(|| format!("editor-tab-active-{}", document.id))
@@ -144,7 +145,11 @@ impl NyaTermApp {
                         .left_0()
                         .right_0()
                         .h(px(2.))
-                        .bg(rgb(palette.primary)),
+                        .bg(if modern {
+                            rgba(0x00000000)
+                        } else {
+                            rgb(palette.primary)
+                        }),
                 )
             })
             .child(
@@ -200,6 +205,7 @@ impl NyaTermApp {
                 )
                 .active(selected)
                 .dirty(document.dirty)
+                .modern(self.workspace_modern_chrome())
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
                 })),
@@ -371,6 +377,7 @@ impl NyaTermApp {
                 }),
             )
             .when(selected, |this| {
+                let modern = self.workspace_modern_chrome();
                 this.child(
                     div()
                         .debug_selector(|| format!("note-tab-active-{}", note_id))
@@ -379,7 +386,11 @@ impl NyaTermApp {
                         .left_0()
                         .right_0()
                         .h(px(2.))
-                        .bg(rgb(palette.primary)),
+                        .bg(if modern {
+                            rgba(0x00000000)
+                        } else {
+                            rgb(palette.primary)
+                        }),
                 )
             })
             .child(
@@ -435,6 +446,7 @@ impl NyaTermApp {
                 )
                 .active(selected)
                 .dirty(dirty)
+                .modern(self.workspace_modern_chrome())
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
                 })),
@@ -619,6 +631,7 @@ impl NyaTermApp {
                     t!("common.close").to_string(),
                 )
                 .active(selected)
+                .modern(self.workspace_modern_chrome())
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
                 })),
@@ -742,6 +755,7 @@ impl NyaTermApp {
                 }),
             )
             .when(selected, |this| {
+                let modern = self.workspace_modern_chrome();
                 this.child(
                     div()
                         .debug_selector(|| format!("browser-tab-active-{}", id))
@@ -750,7 +764,11 @@ impl NyaTermApp {
                         .left_0()
                         .right_0()
                         .h(px(2.))
-                        .bg(rgb(palette.primary)),
+                        .bg(if modern {
+                            rgba(0x00000000)
+                        } else {
+                            rgb(palette.primary)
+                        }),
                 )
             })
             .child(
@@ -801,6 +819,7 @@ impl NyaTermApp {
                     t!("common.close").to_string(),
                 )
                 .active(selected)
+                .modern(self.workspace_modern_chrome())
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
                 })),

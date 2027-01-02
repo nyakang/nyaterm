@@ -7,7 +7,7 @@
 use gpui::{Context, IntoElement, MouseButton, MouseDownEvent, SharedString, deferred, prelude::*};
 
 use crate::features::view_widgets::{
-    horizontal_resize_handle_borderless, horizontal_resize_handle_visual,
+    horizontal_resize_handle_subtle, horizontal_resize_handle_visual,
 };
 
 use super::panel::{TransferChrome, TransferPanel};
@@ -22,7 +22,7 @@ pub(in crate::features::pages::transfers) fn transfer_height_resize_handle(
     let hover_id = id.clone();
     let drag_id = id.clone();
     let visual = if chrome.modern {
-        horizontal_resize_handle_borderless(chrome.palette, resizing, highlighted)
+        horizontal_resize_handle_subtle(chrome.palette, resizing, highlighted)
     } else {
         horizontal_resize_handle_visual(chrome.palette, resizing, highlighted)
     };

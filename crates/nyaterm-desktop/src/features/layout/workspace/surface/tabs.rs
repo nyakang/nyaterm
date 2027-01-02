@@ -56,6 +56,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
+        let modern = self.workspace_modern_chrome();
         let hover_bg = self.shell_surface_color(palette.hover);
         let action_target = self
             .session
@@ -65,11 +66,13 @@ impl NyaTermApp {
         let right_target = action_target.clone();
         let close_request_id = request_id.clone();
         let spinner_id = SharedString::from(format!("pending-session-spinner-{request_id}"));
+        let tab_group = SharedString::from(format!("pending-session-tab-group-{request_id}"));
         let tab = div()
             .id(SharedString::from(format!(
                 "pending-session-tab-{request_id}"
             )))
             .debug_selector(|| format!("pending-session-tab-{request_id}"))
+            .group(tab_group.clone())
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -78,12 +81,23 @@ impl NyaTermApp {
             .items_center()
             .gap_2()
             .relative();
+        let active_bg = if modern {
+            self.shell_terminal_surface_color(palette.ui_terminal_bg)
+        } else {
+            self.shell_surface_color(palette.hover)
+        };
+        let inactive_bg = if modern {
+            rgba(0x00000000)
+        } else {
+            self.shell_surface_color(palette.bg)
+        };
+        let float_close = modern && !active;
         self.style_workspace_strip_tab(
             tab,
             tab_number.saturating_sub(1),
             active,
-            self.shell_surface_color(palette.hover),
-            self.shell_surface_color(palette.bg),
+            active_bg,
+            inactive_bg,
         )
         .cursor_default()
         .hover(move |this| this.bg(hover_bg))
@@ -96,7 +110,11 @@ impl NyaTermApp {
                     .left_0()
                     .right_0()
                     .h(px(2.))
-                    .bg(rgb(palette.primary)),
+                    .bg(if modern {
+                        rgba(0x00000000)
+                    } else {
+                        rgb(palette.primary)
+                    }),
             )
         })
         .child(
@@ -156,6 +174,13 @@ impl NyaTermApp {
                 .rounded_sm()
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
+                .when(float_close, |this| {
+                    this.absolute()
+                        .right(px(6.))
+                        .bg(rgb(palette.hover))
+                        .opacity(0.)
+                        .group_hover(tab_group.clone(), |style| style.opacity(1.))
+                })
                 .hover(|this| this.bg(rgb(palette.border)).text_color(rgb(palette.danger)))
                 .child(
                     svg()
@@ -244,11 +269,14 @@ impl NyaTermApp {
         };
         let app = cx.weak_entity();
         let drop_request_id = request_id.clone();
+        let modern = self.workspace_modern_chrome();
+        let tab_group = SharedString::from(format!("failed-session-tab-group-{request_id}"));
         let tab = div()
             .id(SharedString::from(format!(
                 "failed-session-tab-{request_id}"
             )))
             .debug_selector(|| format!("failed-session-tab-{request_id}"))
+            .group(tab_group.clone())
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -257,12 +285,27 @@ impl NyaTermApp {
             .items_center()
             .gap_2()
             .relative();
+        let failed_active_bg = if modern {
+            self.shell_terminal_surface_color(nyaterm_ui::ThemePalette::blend_color(
+                palette.ui_terminal_bg,
+                accent,
+                0.14,
+            ))
+        } else {
+            rgba((accent << 8) | 0x24)
+        };
+        let failed_inactive_bg = if modern {
+            rgba((accent << 8) | 0x10)
+        } else {
+            rgba((accent << 8) | 0x12)
+        };
+        let float_failed_close = modern && !active;
         self.style_workspace_strip_tab(
             tab,
             tab_number.saturating_sub(1),
             active,
-            rgba((accent << 8) | 0x24),
-            rgba((accent << 8) | 0x12),
+            failed_active_bg,
+            failed_inactive_bg,
         )
         .cursor_default()
         .when(source, |this| {
@@ -293,7 +336,11 @@ impl NyaTermApp {
                     .left_0()
                     .right_0()
                     .h(px(2.))
-                    .bg(rgb(accent)),
+                    .bg(if modern {
+                        rgba(0x00000000)
+                    } else {
+                        rgb(accent)
+                    }),
             )
         })
         .child(
@@ -350,6 +397,13 @@ impl NyaTermApp {
                 .rounded_sm()
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
+                .when(float_failed_close, |this| {
+                    this.absolute()
+                        .right(px(6.))
+                        .bg(rgb(palette.hover))
+                        .opacity(0.)
+                        .group_hover(tab_group.clone(), |style| style.opacity(1.))
+                })
                 .hover(|this| this.bg(rgb(palette.border)).text_color(rgb(accent)))
                 .child(
                     svg()

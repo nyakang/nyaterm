@@ -16,6 +16,7 @@ pub struct NyaTabCloseButton {
     tooltip: SharedString,
     active: bool,
     dirty: bool,
+    modern: bool,
     on_click: Option<CloseHandler>,
 }
 
@@ -33,6 +34,7 @@ impl NyaTabCloseButton {
             tooltip: tooltip.into(),
             active: false,
             dirty: false,
+            modern: false,
             on_click: None,
         }
     }
@@ -44,6 +46,11 @@ impl NyaTabCloseButton {
 
     pub fn dirty(mut self, dirty: bool) -> Self {
         self.dirty = dirty;
+        self
+    }
+
+    pub fn modern(mut self, modern: bool) -> Self {
+        self.modern = modern;
         self
     }
 
@@ -67,6 +74,7 @@ impl RenderOnce for NyaTabCloseButton {
         let close_group = SharedString::from(format!("{}-hover", self.id));
         let debug_id = self.id.clone();
         let palette = self.palette;
+        let float_inactive = self.modern && !self.active && !self.dirty && !focused;
         Button::new(self.id)
             .debug_selector(move || debug_id.to_string())
             .ghost()
@@ -78,10 +86,20 @@ impl RenderOnce for NyaTabCloseButton {
             .group(close_group.clone())
             .accessibility_label(self.tooltip.clone())
             .tooltip(self.tooltip)
-            .when(!self.active && !self.dirty && !focused, |this| {
-                this.opacity(0.)
+            .when(float_inactive, |this| {
+                this.absolute()
+                    .right(px(6.))
+                    .bg(rgb(palette.hover))
+                    .opacity(0.)
                     .group_hover(self.tab_group.clone(), |style| style.opacity(1.))
             })
+            .when(
+                !float_inactive && !self.active && !self.dirty && !focused,
+                |this| {
+                    this.opacity(0.)
+                        .group_hover(self.tab_group.clone(), |style| style.opacity(1.))
+                },
+            )
             .child(
                 // Both glyphs share one footprint; neither affects tab width.
                 div()
