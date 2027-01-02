@@ -24,6 +24,10 @@ impl NyaTermApp {
         let was_visible = self.transfer_browser_is_visible();
         self.remote_ops
             .set_stats_view_mode(ui.stats_view_mode.clone());
+        self.start_workspace
+            .set_view_mode(nyaterm_core::parse_asset_view_mode(
+                ui.asset_view_mode.as_str(),
+            ));
         let profiles = ui
             .layout_profiles
             .clone()

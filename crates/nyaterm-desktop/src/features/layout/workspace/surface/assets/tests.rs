@@ -873,7 +873,9 @@ fn asset_card_columns_follow_available_viewport_width() {
     assert_eq!(responsive_asset_card_columns(632.), 2);
     assert_eq!(responsive_asset_card_columns(939.), 2);
     assert_eq!(responsive_asset_card_columns(940.), 3);
-    assert_eq!(responsive_asset_card_columns(1920.), 3);
+    assert_eq!(responsive_asset_card_columns(1248.), 4);
+    assert_eq!(responsive_asset_card_columns(1556.), 5);
+    assert_eq!(responsive_asset_card_columns(1920.), 5);
 }
 
 #[test]
@@ -1518,5 +1520,164 @@ fn asset_port_column_sits_between_address_and_connection_time_and_supports_sort_
                 .collect::<Vec<_>>(),
             ["ssh-2222"]
         );
+    });
+}
+
+#[test]
+fn asset_sort_uses_natural_first_direction_and_three_state_cycle() {
+    use nyaterm_core::AssetSortDirection;
+
+    let root = TestTempDir::new("nyaterm-assets-sort-cycle");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root, AssetViewMode::List);
+
+    app.update(&mut cx, |app, _| {
+        // Lexical/network keys start ascending, then descending, then clear to default.
+        app.start_workspace.cycle_sort(AssetSortKey::Name);
+        assert_eq!(
+            app.start_workspace.sort().map(|s| (s.key, s.direction)),
+            Some((AssetSortKey::Name, AssetSortDirection::Asc))
+        );
+        app.start_workspace.cycle_sort(AssetSortKey::Name);
+        assert_eq!(
+            app.start_workspace.sort().map(|s| (s.key, s.direction)),
+            Some((AssetSortKey::Name, AssetSortDirection::Desc))
+        );
+        app.start_workspace.cycle_sort(AssetSortKey::Name);
+        assert_eq!(app.start_workspace.sort(), None);
+
+        // Recency & hardware capacity keys start descending, then ascending, then clear.
+        app.start_workspace.cycle_sort(AssetSortKey::ConnectionTime);
+        assert_eq!(
+            app.start_workspace.sort().map(|s| (s.key, s.direction)),
+            Some((AssetSortKey::ConnectionTime, AssetSortDirection::Desc))
+        );
+        assert!(app.start_workspace.toggle_sort_direction());
+        assert_eq!(
+            app.start_workspace.sort().map(|s| (s.key, s.direction)),
+            Some((AssetSortKey::ConnectionTime, AssetSortDirection::Asc))
+        );
+        app.start_workspace.cycle_sort(AssetSortKey::ConnectionTime);
+        assert_eq!(app.start_workspace.sort(), None);
+    });
+}
+
+#[test]
+fn asset_table_expands_flexible_columns_on_wide_viewports() {
+    use crate::features::assets::AssetColumn;
+
+    let root = TestTempDir::new("nyaterm-assets-elastic-widths");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root, AssetViewMode::List);
+
+    app.update(&mut cx, |app, _| {
+        let base_total = app.start_workspace.table_width();
+        let base_name = app.start_workspace.column_width(AssetColumn::Name);
+        let base_accel = app.start_workspace.column_width(AssetColumn::Accelerators);
+
+        // Narrow viewport preserves configured widths verbatim.
+        app.start_workspace.set_table_viewport_width(900.);
+        assert_eq!(
+            app.start_workspace
+                .effective_column_width(AssetColumn::Name),
+            base_name
+        );
+        assert_eq!(
+            app.start_workspace
+                .effective_column_width(AssetColumn::Accelerators),
+            base_accel
+        );
+
+        // Wide viewport distributes extra width to Name and Accelerators so no
+        // dead empty gap appears before the pinned actions column.
+        let wide = base_total + 400.;
+        assert!(app.start_workspace.set_table_viewport_width(wide));
+        assert_eq!(app.start_workspace.effective_table_width(), wide);
+        assert!(
+            app.start_workspace
+                .effective_column_width(AssetColumn::Name)
+                > base_name
+        );
+        assert!(
+            app.start_workspace
+                .effective_column_width(AssetColumn::Accelerators)
+                > base_accel
+        );
+    });
+}
+
+#[test]
+fn asset_view_mode_persists_in_workspace_ui_state_and_detail_drawer_toggles() {
+    use nyaterm_core::models::workspace_layout::AssetWorkspaceViewMode;
+
+    let root = TestTempDir::new("nyaterm-assets-view-and-drawer");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root, AssetViewMode::List);
+    let cx = &mut host(&mut cx, &app);
+
+    let cards_btn = cx.debug_bounds("asset-view-cards").unwrap();
+    click(cx, cards_btn.center(), MouseButton::Left, 1);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.start_workspace.view_mode(), AssetViewMode::Cards);
+        assert_eq!(
+            app.capture_workspace_ui_state().asset_view_mode,
+            AssetWorkspaceViewMode::Cards
+        );
+    });
+
+    // Open quick detail drawer via inspect button and switch by clicking another card.
+    let inspect_btn = cx.debug_bounds("asset-inspect-first").unwrap();
+    click(cx, inspect_btn.center(), MouseButton::Left, 1);
+    // Let responsive card_columns settle after the 320px drawer narrows the grid.
+    draw(cx);
+    assert!(cx.debug_bounds("asset-detail-drawer").is_some());
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.start_workspace.inspected_asset_id(), Some("first"));
+        assert_eq!(app.start_workspace.card_columns(), 2);
+    });
+
+    let second_pos = item_position(cx, AssetViewMode::Cards, "second");
+    click(cx, second_pos, MouseButton::Left, 1);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.start_workspace.inspected_asset_id(), Some("second"));
+        assert!(!app.start_workspace.is_asset_selected("second"));
+    });
+
+    // Clicking inspect button again closes the drawer.
+    let inspect_second = cx.debug_bounds("asset-inspect-second").unwrap();
+    click(cx, inspect_second.center(), MouseButton::Left, 1);
+    assert!(cx.debug_bounds("asset-detail-drawer").is_none());
+}
+
+#[test]
+fn asset_keyboard_navigation_and_filter_reset_work() {
+    let root = TestTempDir::new("nyaterm-assets-keyboard-nav");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root, AssetViewMode::List);
+    let cx = &mut host(&mut cx, &app);
+
+    app.update(cx, |app, cx| {
+        assert_eq!(
+            app.start_workspace.move_focused_asset(1).as_deref(),
+            Some("first")
+        );
+        assert_eq!(
+            app.start_workspace.move_focused_asset(1).as_deref(),
+            Some("second")
+        );
+        assert_eq!(
+            app.start_workspace.move_focused_asset(-1).as_deref(),
+            Some("first")
+        );
+
+        app.start_workspace
+            .toggle_filter(nyaterm_core::AssetFilterKey::Gpu);
+        assert!(app.start_workspace.has_active_filters());
+        app.start_workspace.clear_search_and_filters(cx);
+        assert!(!app.start_workspace.has_active_filters());
     });
 }

@@ -179,6 +179,24 @@ pub(super) fn group_path_label_with_index(
         .join(" / ")
 }
 
+/// Strips the currently active group prefix (for example the root `"Assets"`
+/// label) from a connection's full group path so list rows and cards do not
+/// repeat the same leading prefix on every item.
+pub fn relative_group_path_label(group_path: &str, active_group_path: &str) -> String {
+    let group_path = group_path.trim();
+    let active = active_group_path.trim();
+    if group_path.is_empty() || group_path == active {
+        return String::new();
+    }
+    if !active.is_empty()
+        && let Some(rest) = group_path.strip_prefix(active)
+        && let Some(relative) = rest.strip_prefix(" / ")
+    {
+        return relative.to_string();
+    }
+    group_path.to_string()
+}
+
 /// Whether a connection has no group, or names a group that no longer exists.
 pub fn is_ungrouped_connection(connection: &SavedConnection, groups: &[Group]) -> bool {
     match connection.group_id.as_deref() {

@@ -194,27 +194,43 @@ pub(in crate::features) fn trim_terminal_output_to(output: &mut String, max_byte
 
 pub(in crate::features) fn format_last_used_ms(last_used_at_ms: Option<u64>) -> String {
     let Some(ms) = last_used_at_ms.filter(|value| *value > 0) else {
-        return "never".to_string();
+        return nyaterm_i18n::t!("assets.timeNever").into_owned();
     };
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(ms);
     if now_ms < ms {
-        return "just now".to_string();
+        return nyaterm_i18n::t!("assets.timeJustNow").into_owned();
     }
     let secs = (now_ms - ms) / 1000;
     if secs < 60 {
-        "just now".to_string()
+        nyaterm_i18n::t!("assets.timeJustNow").into_owned()
     } else if secs < 3600 {
-        format!("{}m ago", secs / 60)
+        nyaterm_i18n::t!("assets.timeMinutesAgo", count = secs / 60).into_owned()
     } else if secs < 86_400 {
-        format!("{}h ago", secs / 3600)
+        nyaterm_i18n::t!("assets.timeHoursAgo", count = secs / 3600).into_owned()
     } else if secs < 86_400 * 30 {
-        format!("{}d ago", secs / 86_400)
+        nyaterm_i18n::t!("assets.timeDaysAgo", count = secs / 86_400).into_owned()
     } else {
-        format!("{}mo ago", secs / (86_400 * 30))
+        nyaterm_i18n::t!("assets.timeMonthsAgo", count = secs / (86_400 * 30)).into_owned()
     }
+}
+
+pub(in crate::features) fn format_exact_timestamp_ms(timestamp_ms: Option<u64>) -> Option<String> {
+    let ms = timestamp_ms.filter(|value| *value > 0)?;
+    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+    let datetime = time::OffsetDateTime::from_unix_timestamp((ms / 1000) as i64)
+        .ok()?
+        .to_offset(offset);
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        datetime.year(),
+        u8::from(datetime.month()),
+        datetime.day(),
+        datetime.hour(),
+        datetime.minute(),
+    ))
 }
 
 #[cfg(test)]

@@ -151,7 +151,7 @@ pub use assets::{
     format_cpu_summary, format_disk_summary, get_asset_connection_time_ms, get_asset_port,
     get_disk_total_bytes, group_path_label, has_gpu, has_npu, is_linux_asset,
     is_ungrouped_connection, is_windows_asset, normalize_asset_sort_state, parse_asset_view_mode,
-    parse_start_workspace_mode, records_in_group, sort_asset_records,
+    parse_start_workspace_mode, records_in_group, relative_group_path_label, sort_asset_records,
 };
 pub use capabilities::{
     CapabilityAccess, CapabilityDefinition, CapabilityScope, CapabilityScopeError,

@@ -48,6 +48,7 @@ macro_rules! layout_choice {
 }
 
 layout_choice!(StatsViewMode, Overview, { Overview => "overview", Trend => "trend" });
+layout_choice!(AssetWorkspaceViewMode, List, { List => "list", Cards => "cards" });
 layout_choice!(BaseLayoutMode, Standard, {
     Standard => "standard", Compact => "compact", Modern => "modern"
 });

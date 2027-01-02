@@ -27,6 +27,12 @@ impl ConnectionFeatureState {
             .map(|edit| &edit.view)
     }
 
+    pub(in crate::features) fn asset_rename_active(&self) -> bool {
+        self.rename
+            .as_ref()
+            .is_some_and(|edit| edit.source == ConnectionMenuSource::Assets)
+    }
+
     fn active_rename(&mut self, field: EntityId) -> Option<&mut ConnectionRename> {
         self.rename
             .as_mut()

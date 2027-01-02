@@ -80,14 +80,33 @@ pub fn format_cpu_summary(asset: Option<&AssetMetadata>, labels: &AssetDisplayLa
     }
 }
 
+fn join_vendor_model(vendor: Option<&str>, model: Option<&str>) -> String {
+    let vendor = vendor.map(text).filter(|part| !part.is_empty());
+    let model = model.map(text).filter(|part| !part.is_empty());
+    match (vendor, model) {
+        (Some(vendor), Some(model)) => {
+            let vendor_lower = vendor.to_lowercase();
+            let model_lower = model.to_lowercase();
+            if model_lower == vendor_lower
+                || model_lower.strip_prefix(&vendor_lower).is_some_and(|rest| {
+                    rest.starts_with(char::is_whitespace)
+                        || rest.starts_with('-')
+                        || rest.starts_with('/')
+                })
+            {
+                model
+            } else {
+                format!("{vendor} {model}")
+            }
+        }
+        (Some(vendor), None) => vendor,
+        (None, Some(model)) => model,
+        (None, None) => String::new(),
+    }
+}
+
 fn format_accelerator_item(item: &AssetAccelerator) -> String {
-    let label = [item.vendor.as_deref(), item.model.as_deref()]
-        .into_iter()
-        .flatten()
-        .map(text)
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let label = join_vendor_model(item.vendor.as_deref(), item.model.as_deref());
     let memory = match item.memory_bytes {
         Some(bytes) => format_bytes(Some(bytes), &AssetDisplayLabels::default()),
         None => String::new(),

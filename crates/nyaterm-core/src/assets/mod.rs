@@ -29,7 +29,7 @@ pub use formatters::{
 pub use groups::{
     ASSET_ROOT_SEGMENT_KEY, AssetGroupPathSegment, build_group_index, build_group_path,
     build_group_path_with_index, collect_descendant_group_ids, connections_for_asset_group,
-    group_path_label, is_ungrouped_connection,
+    group_path_label, is_ungrouped_connection, relative_group_path_label,
 };
 pub use monitoring::{
     AssetMonitoringCache, AssetMonitoringCacheEntry, RecordAssetMonitoringPatch,

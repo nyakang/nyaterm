@@ -100,6 +100,14 @@ impl NyaTermApp {
                 .collect(),
             current_page: self.shell.selected_nav().persistence_id().to_string(),
             stats_view_mode: self.remote_ops.stats_view_mode().clone(),
+            asset_view_mode: match self.start_workspace.view_mode() {
+                nyaterm_core::AssetViewMode::List => {
+                    nyaterm_core::models::workspace_layout::AssetWorkspaceViewMode::List
+                }
+                nyaterm_core::AssetViewMode::Cards => {
+                    nyaterm_core::models::workspace_layout::AssetWorkspaceViewMode::Cards
+                }
+            },
             layout_profiles: None,
             extra: Default::default(),
         }

@@ -137,6 +137,8 @@ pub struct WorkspaceUiState {
     pub current_page: String,
     #[serde(default)]
     pub stats_view_mode: super::workspace_layout::StatsViewMode,
+    #[serde(default)]
+    pub asset_view_mode: super::workspace_layout::AssetWorkspaceViewMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout_profiles: Option<super::workspace_layout::WorkspaceLayoutProfiles>,
     #[serde(flatten)]
@@ -164,6 +166,7 @@ impl Default for WorkspaceUiState {
             panel_stack_sizes: BTreeMap::new(),
             current_page: default_current_page(),
             stats_view_mode: Default::default(),
+            asset_view_mode: Default::default(),
             layout_profiles: None,
             extra: BTreeMap::new(),
         }
@@ -517,15 +520,18 @@ mod tests {
 
     #[test]
     fn stats_view_defaults_and_preserves_future_modes() {
-        use crate::models::workspace_layout::StatsViewMode;
+        use crate::models::workspace_layout::{AssetWorkspaceViewMode, StatsViewMode};
         let legacy: WorkspaceUiState = serde_json::from_value(json!({})).unwrap();
         assert_eq!(legacy.stats_view_mode, StatsViewMode::Overview);
-        let future: WorkspaceUiState =
-            serde_json::from_value(json!({"stats_view_mode": "future"})).unwrap();
-        assert_eq!(
-            serde_json::to_value(future).unwrap()["stats_view_mode"],
-            "future"
-        );
+        assert_eq!(legacy.asset_view_mode, AssetWorkspaceViewMode::List);
+        let future: WorkspaceUiState = serde_json::from_value(json!({
+            "stats_view_mode": "future",
+            "asset_view_mode": "table_next"
+        }))
+        .unwrap();
+        let encoded = serde_json::to_value(future).unwrap();
+        assert_eq!(encoded["stats_view_mode"], "future");
+        assert_eq!(encoded["asset_view_mode"], "table_next");
     }
 
     #[test]
@@ -551,6 +557,7 @@ mod tests {
             panel_stack_sizes: stack_sizes,
             current_page: "fileExplorer".to_string(),
             stats_view_mode: crate::models::workspace_layout::StatsViewMode::Trend,
+            asset_view_mode: crate::models::workspace_layout::AssetWorkspaceViewMode::Cards,
             layout_profiles: None,
             extra: BTreeMap::from([("future".to_string(), json!(true))]),
         };

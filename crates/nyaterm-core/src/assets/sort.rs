@@ -55,6 +55,15 @@ pub enum AssetViewMode {
     Cards,
 }
 
+impl AssetViewMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Cards => "cards",
+        }
+    }
+}
+
 /// Parses a persisted view-mode string, defaulting to list.
 pub fn parse_asset_view_mode(value: &str) -> AssetViewMode {
     match value {
@@ -87,6 +96,17 @@ pub enum AssetSortKey {
 }
 
 impl AssetSortKey {
+    pub const ALL: [Self; 8] = [
+        Self::Name,
+        Self::Address,
+        Self::Port,
+        Self::ConnectionTime,
+        Self::Cpu,
+        Self::Memory,
+        Self::Storage,
+        Self::Accelerators,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Name => "name",
@@ -97,6 +117,23 @@ impl AssetSortKey {
             Self::Memory => "memory",
             Self::Storage => "storage",
             Self::Accelerators => "accelerators",
+        }
+    }
+
+    pub fn parse_key(value: &str) -> Option<Self> {
+        Self::parse(value)
+    }
+
+    /// Natural first-click sort direction: lexical/network identifiers sort
+    /// ascending, while recency and hardware capacities sort descending.
+    pub fn default_direction(self) -> AssetSortDirection {
+        match self {
+            Self::Name | Self::Address | Self::Port => AssetSortDirection::Asc,
+            Self::ConnectionTime
+            | Self::Cpu
+            | Self::Memory
+            | Self::Storage
+            | Self::Accelerators => AssetSortDirection::Desc,
         }
     }
 

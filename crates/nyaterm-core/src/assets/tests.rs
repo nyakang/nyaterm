@@ -435,3 +435,52 @@ fn port_formatting_search_and_sorting_cover_all_protocol_families() {
         ]
     );
 }
+
+#[test]
+fn accelerator_formatting_deduplicates_repeated_vendor_prefix() {
+    let labels = AssetDisplayLabels::default();
+    let devices = vec![
+        AssetAccelerator {
+            r#type: AssetAcceleratorType::Gpu,
+            vendor: Some("NVIDIA".to_string()),
+            model: Some("NVIDIA GeForce RTX 3060".to_string()),
+            count: Some(4),
+            memory_bytes: Some(12 * 1024_u64.pow(3)),
+        },
+        AssetAccelerator {
+            r#type: AssetAcceleratorType::Npu,
+            vendor: Some("Huawei".to_string()),
+            model: Some("310P3".to_string()),
+            count: Some(2),
+            memory_bytes: Some(21 * 1024_u64.pow(3)),
+        },
+        AssetAccelerator {
+            r#type: AssetAcceleratorType::Npu,
+            vendor: Some("Huawei".to_string()),
+            model: Some("huawei Ascend 910B".to_string()),
+            count: Some(1),
+            memory_bytes: None,
+        },
+    ];
+    assert_eq!(
+        crate::format_accelerators(Some(&devices), &labels, None),
+        "NVIDIA GeForce RTX 3060 12 GiB × 4, Huawei 310P3 21 GiB × 2, huawei Ascend 910B"
+    );
+}
+
+#[test]
+fn relative_group_path_strips_root_or_selected_prefix() {
+    assert_eq!(crate::relative_group_path_label("资产", "资产"), "");
+    assert_eq!(
+        crate::relative_group_path_label("资产 / 南京讯思雅", "资产"),
+        "南京讯思雅"
+    );
+    assert_eq!(
+        crate::relative_group_path_label("资产 / 南京讯思雅 / 算法", "资产 / 南京讯思雅"),
+        "算法"
+    );
+    assert_eq!(
+        crate::relative_group_path_label("资产 / 南京讯思雅", "资产 / 南京讯思雅"),
+        ""
+    );
+}

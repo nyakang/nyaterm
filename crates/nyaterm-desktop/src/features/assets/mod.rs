@@ -47,7 +47,7 @@ pub(in crate::features) const ASSET_TABLE_ROW_HEIGHT: f32 = 56.;
 // viewport, so keep another 16px clear on the right for the vertical track.
 pub(in crate::features) const ASSET_TABLE_ACTIONS_WIDTH: f32 = 104.;
 pub(in crate::features) const ASSET_SELECT_COLUMN_WIDTH: f32 = 40.;
-pub(in crate::features) const ASSET_CARD_ROW_HEIGHT: f32 = 198.;
+pub(in crate::features) const ASSET_CARD_ROW_HEIGHT: f32 = 184.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::features) enum AssetColumn {
@@ -114,12 +114,16 @@ pub(in crate::features) struct StartWorkspaceFeatureState {
     _search_subscription: Subscription,
     group_select: Entity<NyaSelectState>,
     _group_subscription: Subscription,
+    sort_select: Entity<NyaSelectState>,
+    _sort_subscription: Subscription,
+    sort_options_locale: Option<String>,
     filters: HashSet<AssetFilterKey>,
     selected_group_id: Option<String>,
     view_mode: AssetViewMode,
     context_connection_id: Option<String>,
     sort: Option<AssetSortState>,
     column_widths: [f32; AssetColumn::ALL.len()],
+    table_viewport_width: f32,
     column_resize: Option<AssetColumnResize>,
     table_horizontal_scroll: ScrollHandle,
     list_scroll: UniformListScrollHandle,
@@ -136,9 +140,38 @@ pub(in crate::features) struct StartWorkspaceFeatureState {
     asset_selection_anchor: Option<String>,
     asset_reveal_pending: bool,
     asset_hovered_id: Option<String>,
+    focused_asset_id: Option<String>,
+    inspected_asset_id: Option<String>,
     asset_batch: Option<ActiveBatch>,
     batch_window: ChildWindowSlot,
     mascot: mascot::StartupMascotState,
+}
+
+fn build_sort_select_options() -> Vec<NyaSelectOption> {
+    let mut options = Vec::with_capacity(AssetSortKey::ALL.len() + 1);
+    options.push(NyaSelectOption::new(
+        "",
+        nyaterm_i18n::t!("assets.defaultSort"),
+    ));
+    for (key, label) in [
+        (AssetSortKey::Name, nyaterm_i18n::t!("assets.name")),
+        (AssetSortKey::Address, nyaterm_i18n::t!("assets.address")),
+        (AssetSortKey::Port, nyaterm_i18n::t!("assets.port")),
+        (
+            AssetSortKey::ConnectionTime,
+            nyaterm_i18n::t!("assets.connectionTime"),
+        ),
+        (AssetSortKey::Cpu, nyaterm_i18n::t!("assets.cpu")),
+        (AssetSortKey::Memory, nyaterm_i18n::t!("assets.memory")),
+        (AssetSortKey::Storage, nyaterm_i18n::t!("assets.storage")),
+        (
+            AssetSortKey::Accelerators,
+            nyaterm_i18n::t!("assets.accelerators"),
+        ),
+    ] {
+        options.push(NyaSelectOption::new(key.as_str(), label));
+    }
+    options
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -195,6 +228,40 @@ impl StartWorkspaceFeatureState {
             },
         );
 
+        let sort = normalize_asset_sort_state(
+            settings.ui_asset_sort_key.as_deref(),
+            settings.ui_asset_sort_direction.as_deref(),
+        );
+        let sort_options = build_sort_select_options();
+        let initial_sort_value = sort
+            .map(|state| state.key.as_str().to_string())
+            .unwrap_or_default();
+        let sort_select = cx.new(|cx| {
+            NyaSelectState::new(cx, sort_options, Some(initial_sort_value))
+                .placeholder(nyaterm_i18n::t!("assets.sortBy"))
+        });
+        let sort_subscription = cx.subscribe(
+            &sort_select,
+            |app: &mut NyaTermApp, _, event: &NyaSelectEvent, cx| {
+                let NyaSelectEvent::Changed(value) = event;
+                let next = value
+                    .as_deref()
+                    .and_then(AssetSortKey::parse_key)
+                    .map(|key| {
+                        let direction = match app.start_workspace.sort {
+                            Some(current) if current.key == key => current.direction,
+                            _ => key.default_direction(),
+                        };
+                        AssetSortState { key, direction }
+                    });
+                if app.start_workspace.sort != next {
+                    app.start_workspace.sort = next;
+                    app.persist_ui_layout();
+                    cx.notify();
+                }
+            },
+        );
+
         Self {
             mode: parse_start_workspace_mode(&settings.ui_start_workspace_mode),
             search_field,
@@ -202,15 +269,16 @@ impl StartWorkspaceFeatureState {
             _search_subscription: search_subscription,
             group_select,
             _group_subscription: group_subscription,
+            sort_select,
+            _sort_subscription: sort_subscription,
+            sort_options_locale: Some(nyaterm_i18n::active_locale().to_string()),
             filters: HashSet::new(),
             selected_group_id: None,
             view_mode: AssetViewMode::List,
             context_connection_id: None,
-            sort: normalize_asset_sort_state(
-                settings.ui_asset_sort_key.as_deref(),
-                settings.ui_asset_sort_direction.as_deref(),
-            ),
+            sort,
             column_widths: [260., 145., 88., 136., 96., 104., 112., 190.],
+            table_viewport_width: 0.,
             column_resize: None,
             table_horizontal_scroll: ScrollHandle::new(),
             list_scroll: UniformListScrollHandle::new(),
@@ -227,6 +295,8 @@ impl StartWorkspaceFeatureState {
             asset_selection_anchor: None,
             asset_reveal_pending: false,
             asset_hovered_id: None,
+            focused_asset_id: None,
+            inspected_asset_id: None,
             asset_batch: None,
             batch_window: ChildWindowSlot::default(),
             mascot: mascot::StartupMascotState::new(cx.background_executor().now()),
@@ -502,7 +572,138 @@ impl StartWorkspaceFeatureState {
         {
             self.asset_selection_anchor = None;
         }
+        if self
+            .focused_asset_id
+            .as_deref()
+            .is_some_and(|focused| !known.contains(focused))
+        {
+            self.focused_asset_id = None;
+        }
+        if self
+            .inspected_asset_id
+            .as_deref()
+            .is_some_and(|inspected| !known.contains(inspected))
+        {
+            self.inspected_asset_id = None;
+        }
         self.asset_selection.len() != before
+    }
+
+    pub fn focused_asset_id(&self) -> Option<&str> {
+        self.focused_asset_id.as_deref()
+    }
+
+    pub fn set_focused_asset_id(&mut self, connection_id: Option<String>) -> bool {
+        if self.focused_asset_id == connection_id {
+            false
+        } else {
+            self.focused_asset_id = connection_id;
+            true
+        }
+    }
+
+    pub fn move_focused_asset(&mut self, delta: isize) -> Option<String> {
+        if self.visible_records.is_empty() {
+            return None;
+        }
+        let len = self.visible_records.len();
+        let current = self.focused_asset_id.as_deref().and_then(|focused| {
+            self.visible_records
+                .iter()
+                .position(|record| record.connection.id == focused)
+        });
+        let next_index = match current {
+            Some(index) => (index as isize + delta).clamp(0, (len - 1) as isize) as usize,
+            None if delta < 0 => len - 1,
+            None => 0,
+        };
+        let next_id = self.visible_records[next_index].connection.id.clone();
+        self.focused_asset_id = Some(next_id.clone());
+        self.list_scroll
+            .scroll_to_item(next_index, ScrollStrategy::Nearest);
+        self.card_scroll.scroll_to_item(
+            next_index / self.card_columns.max(1),
+            ScrollStrategy::Nearest,
+        );
+        if self.inspected_asset_id.is_some() {
+            self.inspected_asset_id = Some(next_id.clone());
+        }
+        Some(next_id)
+    }
+
+    pub fn inspected_asset_id(&self) -> Option<&str> {
+        self.inspected_asset_id.as_deref()
+    }
+
+    pub fn toggle_inspected_asset(&mut self, connection_id: &str) -> bool {
+        if self.inspected_asset_id.as_deref() == Some(connection_id) {
+            self.inspected_asset_id = None;
+        } else {
+            self.inspected_asset_id = Some(connection_id.to_string());
+            self.focused_asset_id = Some(connection_id.to_string());
+        }
+        true
+    }
+
+    pub fn set_inspected_asset(&mut self, connection_id: Option<String>) -> bool {
+        if self.inspected_asset_id == connection_id {
+            false
+        } else {
+            self.inspected_asset_id = connection_id;
+            true
+        }
+    }
+
+    pub fn sort_select(&self) -> Entity<NyaSelectState> {
+        self.sort_select.clone()
+    }
+
+    pub fn sync_sort_select(&mut self, cx: &mut Context<NyaTermApp>) {
+        let locale = nyaterm_i18n::active_locale();
+        let selected = self
+            .sort
+            .map(|state| state.key.as_str().to_string())
+            .unwrap_or_default();
+        if self.sort_options_locale.as_deref() != Some(&*locale) {
+            let options = build_sort_select_options();
+            self.sort_select.update(cx, |select, cx| {
+                select.set_options(options, cx);
+                select.set_selected_value(Some(selected), cx);
+            });
+            self.sort_options_locale = Some(locale.to_string());
+        } else {
+            self.sort_select.update(cx, |select, cx| {
+                select.set_selected_value(Some(selected), cx);
+            });
+        }
+    }
+
+    pub fn set_selected_group_id(
+        &mut self,
+        group_id: Option<String>,
+        cx: &mut Context<NyaTermApp>,
+    ) {
+        self.selected_group_id = group_id.filter(|id| !id.is_empty());
+        self.sync_selected_group(cx);
+    }
+
+    pub fn has_active_filters(&self) -> bool {
+        !self.search.trim().is_empty()
+            || !self.filters.is_empty()
+            || self.selected_group_id.is_some()
+    }
+
+    pub fn clear_search_and_filters(&mut self, cx: &mut Context<NyaTermApp>) {
+        self.search.clear();
+        self.search_field
+            .update(cx, |field, cx| field.set_content_silent("", cx));
+        self.filters.clear();
+        self.selected_group_id = None;
+        self.sync_selected_group(cx);
+    }
+
+    pub fn total_source_count(&self) -> usize {
+        self.source_records.len()
     }
 
     /// The records currently on screen, in visible order, for range selection.
@@ -595,24 +796,86 @@ impl StartWorkspaceFeatureState {
         self.sort
     }
     pub fn cycle_sort(&mut self, key: AssetSortKey) {
-        self.sort = Some(match self.sort {
-            Some(current) if current.key == key => AssetSortState {
+        let default_dir = key.default_direction();
+        self.sort = match self.sort {
+            Some(current) if current.key == key && current.direction == default_dir => {
+                Some(AssetSortState {
+                    key,
+                    direction: if default_dir == AssetSortDirection::Asc {
+                        AssetSortDirection::Desc
+                    } else {
+                        AssetSortDirection::Asc
+                    },
+                })
+            }
+            Some(current) if current.key == key => None,
+            _ => Some(AssetSortState {
                 key,
-                direction: if current.direction == AssetSortDirection::Asc {
-                    AssetSortDirection::Desc
-                } else {
-                    AssetSortDirection::Asc
-                },
-            },
-            _ => AssetSortState {
-                key,
-                direction: AssetSortDirection::Asc,
+                direction: default_dir,
+            }),
+        };
+    }
+
+    pub fn toggle_sort_direction(&mut self) -> bool {
+        let Some(current) = self.sort else {
+            return false;
+        };
+        self.sort = Some(AssetSortState {
+            key: current.key,
+            direction: if current.direction == AssetSortDirection::Asc {
+                AssetSortDirection::Desc
+            } else {
+                AssetSortDirection::Asc
             },
         });
+        true
     }
+
     pub fn column_width(&self, column: AssetColumn) -> f32 {
         self.column_widths[column.index()]
     }
+
+    pub fn set_table_viewport_width(&mut self, viewport_width: f32) -> bool {
+        let width = if viewport_width.is_finite() && viewport_width > 0. {
+            viewport_width.floor()
+        } else {
+            0.
+        };
+        if (self.table_viewport_width - width).abs() < 1. {
+            false
+        } else {
+            self.table_viewport_width = width;
+            true
+        }
+    }
+
+    /// Expands flexible columns (`Name` and `Accelerators`) when the viewport
+    /// is wider than the configured minimum column widths so wide displays do
+    /// not leave dead empty space beside truncated GPU/NPU descriptions.
+    pub fn effective_column_widths(&self) -> [f32; AssetColumn::ALL.len()] {
+        let mut widths = self.column_widths;
+        let base_total = self.table_width();
+        let extra = (self.table_viewport_width - base_total).floor();
+        if extra > 0. {
+            let accel_extra = (extra * 0.62).round();
+            let name_extra = extra - accel_extra;
+            widths[AssetColumn::Name.index()] += name_extra;
+            widths[AssetColumn::Accelerators.index()] += accel_extra;
+        }
+        widths
+    }
+
+    #[cfg(test)]
+    pub fn effective_column_width(&self, column: AssetColumn) -> f32 {
+        self.effective_column_widths()[column.index()]
+    }
+
+    pub fn effective_table_width(&self) -> f32 {
+        self.effective_column_widths().iter().sum::<f32>()
+            + ASSET_SELECT_COLUMN_WIDTH
+            + ASSET_TABLE_ACTIONS_WIDTH
+    }
+
     pub fn table_width(&self) -> f32 {
         self.column_widths.iter().sum::<f32>()
             + ASSET_SELECT_COLUMN_WIDTH
@@ -666,7 +929,7 @@ impl StartWorkspaceFeatureState {
         self.card_columns
     }
     pub fn set_card_columns(&mut self, columns: usize) -> bool {
-        let columns = columns.clamp(1, 3);
+        let columns = columns.clamp(1, 5);
         if self.card_columns == columns {
             false
         } else {

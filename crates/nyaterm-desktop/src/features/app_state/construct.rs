@@ -555,6 +555,10 @@ impl NyaTermApp {
         app.monitoring.start_event_drain(cx);
         app.remote_ops
             .set_stats_view_mode(workspace_ui.stats_view_mode.clone());
+        app.start_workspace
+            .set_view_mode(nyaterm_core::parse_asset_view_mode(
+                workspace_ui.asset_view_mode.as_str(),
+            ));
         app.restore_workspace_layout_profiles(workspace_ui.layout_profiles.clone());
         if skipped_connections > 0 {
             app.shell.set_status(
