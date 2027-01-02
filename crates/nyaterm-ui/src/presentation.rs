@@ -491,6 +491,32 @@ pub fn panel_header_with_meta_element(
     actions: Option<AnyElement>,
     metrics: UiMetrics,
 ) -> gpui::Div {
+    panel_header_with_meta_styled(title, meta, palette, background, actions, metrics, false)
+}
+
+/// Calm sentence-case panel header variant for the Modern framed layout.
+#[inline(never)]
+pub fn panel_header_with_meta_modern(
+    title: SharedString,
+    meta: Option<AnyElement>,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+    metrics: UiMetrics,
+) -> gpui::Div {
+    panel_header_with_meta_styled(title, meta, palette, background, actions, metrics, true)
+}
+
+#[inline(never)]
+fn panel_header_with_meta_styled(
+    title: SharedString,
+    meta: Option<AnyElement>,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+    metrics: UiMetrics,
+    modern: bool,
+) -> gpui::Div {
     let heading = div()
         .min_w_0()
         .flex_1()
@@ -503,9 +529,21 @@ pub fn panel_header_with_meta_element(
                 .min_w_0()
                 .truncate()
                 .text_size(UI_CAPTION_REMS)
-                .font_weight(UI_WEIGHT_HEADING)
-                .text_color(rgb(palette.text_muted))
-                .child(title.to_uppercase()),
+                .font_weight(if modern {
+                    FontWeight::MEDIUM
+                } else {
+                    UI_WEIGHT_HEADING
+                })
+                .text_color(rgb(if modern {
+                    palette.text
+                } else {
+                    palette.text_muted
+                }))
+                .child(if modern {
+                    title
+                } else {
+                    SharedString::from(title.to_uppercase())
+                }),
         )
         .when_some(meta, |this, meta| {
             this.child(
@@ -524,6 +562,7 @@ pub fn panel_header_with_meta_element(
         background,
         actions,
         metrics,
+        modern,
     )
 }
 pub fn conversation_panel_header_with_actions(
@@ -548,7 +587,31 @@ pub fn conversation_panel_header_with_actions_with_metrics(
     actions: Option<AnyElement>,
     metrics: UiMetrics,
 ) -> impl IntoElement {
-    conversation_panel_header_with_actions_body(title.into(), palette, background, actions, metrics)
+    conversation_panel_header_with_actions_body(
+        title.into(),
+        palette,
+        background,
+        actions,
+        metrics,
+        false,
+    )
+}
+
+pub fn conversation_panel_header_with_actions_modern(
+    title: impl Into<SharedString>,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+    metrics: UiMetrics,
+) -> impl IntoElement {
+    conversation_panel_header_with_actions_body(
+        title.into(),
+        palette,
+        background,
+        actions,
+        metrics,
+        true,
+    )
 }
 
 // Share the visual tree and unwind paths across input types.
@@ -559,6 +622,7 @@ fn conversation_panel_header_with_actions_body(
     background: gpui::Rgba,
     actions: Option<AnyElement>,
     metrics: UiMetrics,
+    modern: bool,
 ) -> gpui::Div {
     let heading = div()
         .debug_selector(|| "ai-conversation-title".into())
@@ -568,7 +632,16 @@ fn conversation_panel_header_with_actions_body(
         .whitespace_nowrap()
         .text_overflow(TextOverflow::Truncate("…".into()))
         .text_size(UI_CAPTION_REMS)
-        .text_color(rgb(palette.text_muted))
+        .font_weight(if modern {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(rgb(if modern {
+            palette.text
+        } else {
+            palette.text_muted
+        }))
         .child(title);
     panel_header_shell(
         heading.into_any_element(),
@@ -576,6 +649,7 @@ fn conversation_panel_header_with_actions_body(
         background,
         actions,
         metrics,
+        modern,
     )
     // Keep the conversation actions and floating close control on one row at 160px.
     .px(px(8.))
@@ -588,6 +662,7 @@ fn panel_header_shell(
     background: gpui::Rgba,
     actions: Option<AnyElement>,
     metrics: UiMetrics,
+    modern: bool,
 ) -> gpui::Div {
     // Keep controls in flow; narrow panels may need another row for actions.
     div()
@@ -601,7 +676,11 @@ fn panel_header_shell(
         .px(px(metrics.panel_padding()))
         .py(px(3.))
         .border_b_1()
-        .border_color(rgb(palette.border))
+        .border_color(if modern {
+            rgba(palette.divider_border_rgba())
+        } else {
+            rgb(palette.border).into()
+        })
         .bg(background)
         .child(heading)
         .when_some(actions, |this, actions| {

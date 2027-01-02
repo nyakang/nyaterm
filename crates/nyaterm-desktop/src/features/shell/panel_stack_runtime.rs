@@ -20,7 +20,9 @@ use crate::models::{
 };
 use crate::theme::ThemePalette;
 use nyaterm_ui::presentation::{
+    conversation_panel_header_with_actions_modern,
     conversation_panel_header_with_actions_with_metrics, panel_header_with_meta_element,
+    panel_header_with_meta_modern,
 };
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDialogWindowExt as _, NyaTooltip, nya_popup_is_active,
@@ -1067,7 +1069,12 @@ impl NyaTermApp {
         actions: Option<AnyElement>,
         full_width_search: bool,
     ) -> AnyElement {
-        let background = self.shell_transparent_color(palette.section_header);
+        let modern = self.workspace_modern_chrome();
+        let background = self.shell_transparent_color(if modern {
+            palette.modern_island_surface()
+        } else {
+            palette.section_header
+        });
         if full_width_search {
             return div()
                 .h(px(self.effective_ui_metrics().panel_header_height()))
@@ -1077,14 +1084,39 @@ impl NyaTermApp {
                 .px(px(self.effective_ui_metrics().panel_padding()))
                 .py(px(3.))
                 .border_b_1()
-                .border_color(rgb(palette.border))
+                .border_color(if modern {
+                    gpui::rgba(palette.divider_border_rgba())
+                } else {
+                    rgb(palette.border).into()
+                })
                 .bg(background)
                 .when_some(actions, |this, actions| this.child(actions))
                 .into_any_element();
         }
         if panel == NavItem::AiAssistant {
-            conversation_panel_header_with_actions_with_metrics(
-                self.ai_header_presentation().conversation_title,
+            if modern {
+                conversation_panel_header_with_actions_modern(
+                    self.ai_header_presentation().conversation_title,
+                    palette,
+                    background,
+                    actions,
+                    self.effective_ui_metrics(),
+                )
+                .into_any_element()
+            } else {
+                conversation_panel_header_with_actions_with_metrics(
+                    self.ai_header_presentation().conversation_title,
+                    palette,
+                    background,
+                    actions,
+                    self.effective_ui_metrics(),
+                )
+                .into_any_element()
+            }
+        } else if modern {
+            panel_header_with_meta_modern(
+                title.into(),
+                meta,
                 palette,
                 background,
                 actions,

@@ -68,13 +68,16 @@ impl NyaTermApp {
             || self.workspace_layout_mode()
                 == nyaterm_core::models::workspace_layout::BaseLayoutMode::Compact;
         let focus = self.workspace_focus_active();
+        let modern = self.workspace_modern_chrome();
         div()
             .h(px(self.workspace_title_bar_height()))
             .flex()
             .items_center()
             .justify_between()
-            .border_b_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
+            .when(!modern, |this| {
+                this.border_b_1()
+                    .border_color(rgba(palette.hairline_border_rgba()))
+            })
             .bg(self.shell_surface_color(palette.surface))
             .child(
                 div()
@@ -293,13 +296,25 @@ impl NyaTermApp {
                 })),
         ]);
 
+        let modern = self.workspace_modern_chrome();
+        let pill_bg = self.shell_surface_color(palette.modern_status_pill_surface());
+        let pill_hover_bg = self.shell_surface_color(palette.hover);
         div()
             .min_w_0()
             .max_w(px(680.))
             .flex()
             .items_center()
             .gap_0()
-            .rounded_sm()
+            .when(modern, |this| {
+                this.h(px(28.))
+                    .px_1()
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(rgba(palette.card_border_rgba()))
+                    .bg(pill_bg)
+                    .hover(move |this| this.bg(pill_hover_bg))
+            })
+            .when(!modern, |this| this.rounded_sm())
             .text_xs()
             .text_color(rgb(palette.text_muted))
             .child(

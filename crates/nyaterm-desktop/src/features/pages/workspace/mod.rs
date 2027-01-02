@@ -44,13 +44,18 @@ impl NyaTermApp {
         )
         .absolute()
         .inset_0();
+        let modern = self.workspace_modern_chrome();
         let mut workspace = div()
             .flex_1()
             .min_h_0()
             .min_w_0()
             .flex()
             .flex_col()
-            .bg(self.shell_transparent_color(palette.bg));
+            .bg(if modern {
+                self.shell_surface_color(palette.surface)
+            } else {
+                self.shell_transparent_color(palette.bg)
+            });
         if self.shell.pane_focus_mode()
             && self
                 .session
@@ -84,16 +89,34 @@ impl NyaTermApp {
                     .min_h_0()
                     .min_w_0()
                     .flex()
+                    .when(modern, |this| {
+                        this.rounded(gpui::px(8.))
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(gpui::rgba(palette.card_border_rgba()))
+                            .bg(self.shell_transparent_color(palette.bg))
+                    })
                     .child(measurement)
                     .child(self.workspace_terminal_area(cx)),
             );
         }
-        if show_tab_strip {
-            workspace = workspace.child(self.session_tab_strip(cx));
-        }
 
-        workspace
-            .child(
+        let main_card = if modern && !multi_leaf {
+            let mut card = div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .rounded(gpui::px(8.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(gpui::rgba(palette.card_border_rgba()))
+                .bg(self.shell_transparent_color(palette.bg));
+            if show_tab_strip {
+                card = card.child(self.session_tab_strip(cx));
+            }
+            card.child(
                 div()
                     .relative()
                     .flex_1()
@@ -103,6 +126,25 @@ impl NyaTermApp {
                     .child(measurement)
                     .child(self.workspace_terminal_area(cx)),
             )
+        } else {
+            let mut area = div().flex_1().min_h_0().min_w_0().flex().flex_col();
+            if show_tab_strip {
+                area = area.child(self.session_tab_strip(cx));
+            }
+            area.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .flex()
+                    .child(measurement)
+                    .child(self.workspace_terminal_area(cx)),
+            )
+        };
+
+        workspace
+            .child(main_card)
             .when(!self.workspace_focus_active(), |workspace| {
                 workspace
                     .child(self.bottom_panel_resize_handle(cx))
@@ -112,6 +154,7 @@ impl NyaTermApp {
 
     fn workspace_terminal_area(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let palette = self.theme_palette();
+        let modern = self.workspace_modern_chrome();
         if !self.shell.pane_focus_mode() {
             // Multi-leaf tab windows (Tauri TabWindowsWorkspace) take precedence over
             // single-tree pane splits when active.
@@ -120,7 +163,11 @@ impl NyaTermApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .bg(self.shell_transparent_color(palette.bg))
+                    .bg(if modern {
+                        self.shell_surface_color(palette.surface)
+                    } else {
+                        self.shell_transparent_color(palette.bg)
+                    })
                     .child(self.render_terminal_window_tree(window_root, cx))
                     .into_any_element();
             }

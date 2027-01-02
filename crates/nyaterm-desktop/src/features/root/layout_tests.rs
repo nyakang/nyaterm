@@ -115,7 +115,7 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
                 false,
                 0,
             ),
-            (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
+            (TitleMenuCommand::EnterWorkspaceFocus, true, 3),
             (
                 TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Standard),
                 false,
@@ -126,8 +126,18 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
                 true,
                 1,
             ),
-            (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
-            (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Modern),
+                false,
+                2,
+            ),
+            (TitleMenuCommand::EnterWorkspaceFocus, true, 3),
+            (TitleMenuCommand::EnterWorkspaceFocus, true, 3),
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Modern),
+                false,
+                2,
+            ),
             (
                 TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Compact),
                 true,
@@ -155,7 +165,7 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
             });
             assert_eq!(
                 cx.debug_bounds("workspace-title-logo").is_some(),
-                platform_shows_logo && selected_index == 0
+                platform_shows_logo && matches!(selected_index, 0 | 2)
             );
             let layout = cx
                 .debug_bounds("workspace-layout-control")
@@ -171,4 +181,45 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
             }
         }
     }
+}
+
+#[test]
+fn modern_layout_renders_separate_connected_tabs_and_restores_after_focus() {
+    let root = TestConfigDir::new("nyaterm-workspace-layout-modern-render");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.session.mark_restore_complete();
+        app.shell.set_workspace_pane_layout_restored(true);
+        app.shell.complete_terminal_windows_restore();
+        app.set_workspace_layout_mode(BaseLayoutMode::Modern, cx);
+    });
+    let (_, ref mut cx) = cx.add_window_view(|_, cx| {
+        cx.observe(&app, |_, _, cx| cx.notify()).detach();
+        LayoutFixture(app.clone())
+    });
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    draw(cx);
+    let tab = cx
+        .debug_bounds("session-tab-local")
+        .expect("modern connected tab");
+    let title_height = app.read_with(cx, |app, _| px(app.workspace_title_bar_height()));
+    assert!(
+        tab.origin.y >= title_height,
+        "modern defaults to separate title bar and card-top tabs"
+    );
+    assert!(app.read_with(cx, |app, _| app.workspace_modern_chrome()));
+
+    app.update(cx, |app, cx| app.toggle_workspace_focus(cx));
+    draw(cx);
+    assert!(!app.read_with(cx, |app, _| app.workspace_modern_chrome()));
+    app.update(cx, |app, cx| app.toggle_workspace_focus(cx));
+    draw(cx);
+    assert!(app.read_with(cx, |app, _| app.workspace_modern_chrome()));
+    assert_eq!(
+        app.read_with(cx, |app, _| app.workspace_layout_mode()),
+        BaseLayoutMode::Modern
+    );
 }

@@ -53,6 +53,12 @@ impl NyaTermApp {
         self.shell.layout.focus_base.is_some()
     }
 
+    /// Shell visual framing style, decoupled from `UiMetrics` density so framed
+    /// chrome can evolve independently of compact/standard control sizing.
+    pub(in crate::features) fn workspace_modern_chrome(&self) -> bool {
+        !self.workspace_focus_active() && self.workspace_layout_mode() == BaseLayoutMode::Modern
+    }
+
     pub(in crate::features) fn effective_ui_metrics(&self) -> UiMetrics {
         UiMetrics::new(
             if self.workspace_focus_active()
@@ -149,7 +155,8 @@ impl NyaTermApp {
             // shell owns this window's live arrangement when profiles are born.
             let activity_bar = self.capture_live_layout_profile().activity_bar;
             profiles.standard.activity_bar = activity_bar.clone();
-            profiles.compact.activity_bar = activity_bar;
+            profiles.compact.activity_bar = activity_bar.clone();
+            profiles.modern.activity_bar = activity_bar;
             profiles
         });
         if profiles.is_supported() && !matches!(profiles.active_mode, BaseLayoutMode::Unknown(_)) {

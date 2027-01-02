@@ -554,7 +554,7 @@ impl NyaTermApp {
         }
         bottom = bottom.child(self.activity_zone_end_drop_target(bottom_zone, bottom_len, cx));
 
-        nyaterm_workspace_gpui::activity::rail(
+        nyaterm_workspace_gpui::activity::rail_with_chrome(
             match side {
                 ActivitySide::Left => RailSide::Left,
                 ActivitySide::Right => RailSide::Right,
@@ -564,6 +564,7 @@ impl NyaTermApp {
             palette,
             top,
             bottom,
+            !self.workspace_modern_chrome(),
         )
         .on_mouse_down(
             MouseButton::Right,
@@ -653,7 +654,9 @@ impl NyaTermApp {
             translated_short.into_owned()
         };
         let palette = self.theme_palette();
-        let active_color = rgb(palette.primary);
+        let modern = self.workspace_modern_chrome();
+        let (modern_bg, _, modern_fg) = palette.active_toggle_colors(palette.surface);
+        let active_color = rgb(if modern { modern_fg } else { palette.primary });
         let icon_color = if selected {
             active_color
         } else {
@@ -662,7 +665,7 @@ impl NyaTermApp {
         let entry_id = entry.persistence_id().to_string();
         let context_entry_id = entry_id.clone();
         let indicator = if selected {
-            active_color
+            rgb(palette.primary)
         } else {
             rgba(0x00000000)
         };
@@ -714,20 +717,30 @@ impl NyaTermApp {
             .child(
                 div()
                     .absolute()
-                    .inset(px(4.))
-                    .rounded(px(6.))
-                    .group_hover("activity-button", move |style| style.bg(rgb(palette.hover))),
+                    .inset(px(if modern { 3. } else { 4. }))
+                    .rounded(px(if modern { 7. } else { 6. }))
+                    .when(modern && selected, |this| this.bg(rgb(modern_bg)))
+                    .group_hover("activity-button", move |style| {
+                        style.bg(rgb(if modern && selected {
+                            modern_bg
+                        } else {
+                            palette.hover
+                        }))
+                    }),
             )
             .child(
                 div()
                     .absolute()
-                    .top(px(6.))
-                    .bottom(px(6.))
-                    .w(px(2.5))
+                    .when(modern, |this| this.top(px(10.)).bottom(px(10.)).w(px(3.)))
+                    .when(!modern, |this| this.top(px(6.)).bottom(px(6.)).w(px(2.5)))
                     .rounded_full()
                     .bg(indicator)
-                    .when(side == ActivitySide::Left, |this| this.left_0())
-                    .when(side == ActivitySide::Right, |this| this.right_0()),
+                    .when(side == ActivitySide::Left, |this| {
+                        this.left(px(if modern { 1. } else { 0. }))
+                    })
+                    .when(side == ActivitySide::Right, |this| {
+                        this.right(px(if modern { 1. } else { 0. }))
+                    }),
             )
             .child(activity_icon(
                 icon_path,

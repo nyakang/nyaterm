@@ -202,3 +202,32 @@ fn legacy_layout_migration_keeps_existing_values_and_serializes_profiles_without
             .is_none()
     );
 }
+
+#[test]
+fn modern_workspace_layout_persists_independently_across_reloads() {
+    let root = TestTempDir::new("nyaterm-workspace-layout-modern-store");
+    let store = ConnectionStore::open(root.path()).unwrap();
+    let id = WorkspaceId::legacy();
+    store
+        .save_workspace_restore_manifest(&WorkspaceRestoreManifest::single(
+            WorkspaceRestoreState::empty(id),
+        ))
+        .unwrap();
+
+    let mut profiles = WorkspaceLayoutProfiles::default();
+    profiles.standard.panels.left_panel_width = 320;
+    profiles.modern.panels.left_panel_width = 388;
+    profiles.active_mode = BaseLayoutMode::Modern;
+    let ui = WorkspaceUiState {
+        layout_profiles: Some(profiles.clone()),
+        ..Default::default()
+    };
+    store.save_workspace_ui_state(id, ui).unwrap();
+
+    let saved = store.load_workspace_restore_manifest().unwrap();
+    let loaded = saved.workspaces[0].ui.layout_profiles.as_ref().unwrap();
+    assert_eq!(loaded.effective_mode(), BaseLayoutMode::Modern);
+    assert_eq!(loaded.standard.panels.left_panel_width, 320);
+    assert_eq!(loaded.modern.panels.left_panel_width, 388);
+    assert_eq!(saved.workspaces[0].ui.left_panel_width, 388);
+}

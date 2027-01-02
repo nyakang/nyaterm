@@ -162,6 +162,49 @@ impl ThemePalette {
         }
     }
 
+    /// Elevated surface for docked sidebars and bottom panels inside the Modern framed shell.
+    pub fn modern_island_surface(self) -> u32 {
+        if self.is_high_contrast() {
+            self.surface
+        } else if self.is_dark() {
+            blend_rgb(self.surface, self.surface_elevated, 0.55)
+        } else {
+            self.bg
+        }
+    }
+
+    /// Subtle header band behind connected tabs inside the Modern workspace card.
+    pub fn modern_tab_strip_surface(self) -> u32 {
+        if self.is_high_contrast() {
+            self.surface
+        } else if self.is_dark() {
+            blend_rgb(self.surface, self.bg, 0.45)
+        } else {
+            blend_rgb(self.surface, self.bg, 0.35)
+        }
+    }
+
+    /// Surface fill for the centered title-bar status pill in Modern mode.
+    pub fn modern_status_pill_surface(self) -> u32 {
+        if self.is_high_contrast() {
+            self.surface
+        } else if self.is_dark() {
+            blend_rgb(self.surface, self.surface_elevated, 0.65)
+        } else {
+            blend_rgb(self.surface, self.bg, 0.72)
+        }
+    }
+
+    /// Soft focus stroke for the active split-pane card in Modern mode.
+    pub fn modern_focus_border_rgba(self) -> u32 {
+        if self.is_high_contrast() {
+            (self.focus_ring << 8) | 0xff
+        } else {
+            let mixed = blend_rgb(self.border, self.focus_ring, 0.55);
+            (mixed << 8) | if self.is_dark() { 0xd9 } else { 0xb8 }
+        }
+    }
+
     /// The single background token for every input surface: single-line and
     /// multi-line text fields, password and search fields, number fields, and
     /// select triggers.

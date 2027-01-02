@@ -25,6 +25,7 @@ impl WorkspaceLayoutPreferenceDraft {
 pub(in crate::features) struct SettingsWorkspaceLayoutDraft {
     pub standard: WorkspaceLayoutPreferenceDraft,
     pub compact: WorkspaceLayoutPreferenceDraft,
+    pub modern: WorkspaceLayoutPreferenceDraft,
 }
 
 impl SettingsWorkspaceLayoutDraft {
@@ -33,6 +34,7 @@ impl SettingsWorkspaceLayoutDraft {
         Some(Self {
             standard: self.standard.reconcile(&base.standard, &live.standard)?,
             compact: self.compact.reconcile(&base.compact, &live.compact)?,
+            modern: self.modern.reconcile(&base.modern, &live.modern)?,
         })
     }
 
@@ -42,6 +44,7 @@ impl SettingsWorkspaceLayoutDraft {
     ) -> &WorkspaceLayoutPreferenceDraft {
         match mode {
             BaseLayoutMode::Compact => &self.compact,
+            BaseLayoutMode::Modern => &self.modern,
             BaseLayoutMode::Standard | BaseLayoutMode::Unknown(_) => &self.standard,
         }
     }
@@ -52,6 +55,7 @@ impl SettingsWorkspaceLayoutDraft {
     ) -> &mut WorkspaceLayoutPreferenceDraft {
         match mode {
             BaseLayoutMode::Compact => &mut self.compact,
+            BaseLayoutMode::Modern => &mut self.modern,
             BaseLayoutMode::Standard | BaseLayoutMode::Unknown(_) => &mut self.standard,
         }
     }

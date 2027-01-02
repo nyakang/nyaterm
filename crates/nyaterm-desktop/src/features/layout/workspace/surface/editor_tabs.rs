@@ -67,7 +67,6 @@ impl NyaTermApp {
             .id(SharedString::from(format!("editor-tab-{}", document.id)))
             .debug_selector(|| format!("editor-tab-{}", document.id))
             .group(tab_group.clone())
-            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -76,18 +75,14 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(
-                !selected && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
+            .relative();
+        let tab = self
+            .style_workspace_strip_tab(
+                tab,
+                selected,
+                self.shell_surface_color(palette.bg),
+                rgba(0x00000000),
             )
-            .bg(if selected {
-                self.shell_surface_color(palette.bg)
-            } else {
-                rgba(0x00000000)
-            })
             .cursor_pointer()
             .when(is_drag_source, |this| {
                 this.opacity(if has_local_preview { 0. } else { 0.55 })
@@ -306,7 +301,6 @@ impl NyaTermApp {
             .id(SharedString::from(format!("note-tab-{}", note_id)))
             .debug_selector(|| format!("note-tab-{}", note_id))
             .group(tab_group.clone())
-            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -315,18 +309,14 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(
-                !selected && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
+            .relative();
+        let tab = self
+            .style_workspace_strip_tab(
+                tab,
+                selected,
+                self.shell_surface_color(palette.bg),
+                rgba(0x00000000),
             )
-            .bg(if selected {
-                self.shell_surface_color(palette.bg)
-            } else {
-                rgba(0x00000000)
-            })
             .cursor_default()
             .when(is_drag_source, |this| {
                 this.opacity(if has_local_preview { 0. } else { 0.55 })
@@ -537,7 +527,6 @@ impl NyaTermApp {
         let tab = div()
             .id(SharedString::from(format!("file-manager-tab-{id}")))
             .group(tab_group.clone())
-            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -546,18 +535,14 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(
-                !selected && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
+            .relative();
+        let tab = self
+            .style_workspace_strip_tab(
+                tab,
+                selected,
+                self.shell_surface_color(palette.bg),
+                rgba(0x00000000),
             )
-            .bg(if selected {
-                self.shell_surface_color(palette.bg)
-            } else {
-                rgba(0x00000000)
-            })
             .cursor_pointer()
             .hover(move |this| this.bg(hover_bg))
             .tooltip(move |window, cx| NyaTooltip::new(title.clone()).build(window, cx))
@@ -692,7 +677,6 @@ impl NyaTermApp {
             .id(SharedString::from(format!("browser-tab-{}", id)))
             .debug_selector(|| format!("browser-tab-{}", id))
             .group(tab_group.clone())
-            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -701,18 +685,14 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(
-                !selected && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
+            .relative();
+        let tab = self
+            .style_workspace_strip_tab(
+                tab,
+                selected,
+                self.shell_surface_color(palette.bg),
+                rgba(0x00000000),
             )
-            .bg(if selected {
-                self.shell_surface_color(palette.bg)
-            } else {
-                rgba(0x00000000)
-            })
             .cursor_pointer()
             .when(is_drag_source, |this| {
                 this.opacity(if has_local_preview { 0. } else { 0.55 })

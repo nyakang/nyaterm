@@ -1009,7 +1009,7 @@ pub const DEFINITIONS: &[Definition] = &[
         description: Some("workspaceLayout.description"),
         parent: "workspaceLayout.title",
         anchor: None,
-        aliases: "layout standard compact focus density 布局 标准 紧凑 专注 密度",
+        aliases: "layout standard compact modern framed focus density 布局 标准 紧凑 现代 卡片 舒展 专注 密度",
     },
     Definition {
         tab: SettingsTab::Appearance,

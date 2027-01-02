@@ -1,4 +1,4 @@
-use gpui::{Context, div, prelude::*, px};
+use gpui::{Context, div, prelude::*, px, rgba};
 
 use crate::features::NyaTermApp;
 use crate::models::BottomPanelMode;
@@ -8,14 +8,19 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let palette = self.theme_palette();
+        let modern = self.workspace_modern_chrome();
         let resizable_panel = match self.shell.bottom_panel_mode() {
             BottomPanelMode::QuickCommands if self.commands.quick_view_mode().is_bottom_panel() => {
-                let palette = self.theme_palette();
                 Some(
                     div()
                         .h(px(self.shell.quick_commands_height().clamp(36., 520.)))
                         .flex_none()
-                        .bg(self.shell_surface_color(palette.surface))
+                        .bg(self.shell_surface_color(if modern {
+                            palette.modern_island_surface()
+                        } else {
+                            palette.surface
+                        }))
                         .child(self.quick_commands_panel(cx))
                         .into_any_element(),
                 )
@@ -29,18 +34,37 @@ impl NyaTermApp {
             && self.shell.command_bar_visible())
         .then(|| self.quick_command_bar_view(cx).into_any_element());
 
+        let wrap_modern = |element: gpui::AnyElement| {
+            if modern {
+                div()
+                    .flex_none()
+                    .w_full()
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(rgba(palette.card_border_rgba()))
+                    .bg(self.shell_surface_color(palette.modern_island_surface()))
+                    .child(element)
+                    .into_any_element()
+            } else {
+                element
+            }
+        };
+
         match (resizable_panel, command_bar) {
             (None, None) => div().into_any_element(),
-            (Some(panel), None) => panel,
-            (None, Some(bar)) => bar,
-            (Some(panel), Some(bar)) => div()
-                .flex_none()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(panel)
-                .child(bar)
-                .into_any_element(),
+            (Some(panel), None) => wrap_modern(panel),
+            (None, Some(bar)) => wrap_modern(bar),
+            (Some(panel), Some(bar)) => wrap_modern(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(panel)
+                    .child(bar)
+                    .into_any_element(),
+            ),
         }
     }
 }

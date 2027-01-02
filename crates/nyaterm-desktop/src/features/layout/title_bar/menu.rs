@@ -596,6 +596,11 @@ impl NyaTermApp {
                 .command(TitleMenuCommand::SetWorkspaceLayoutMode(
                     BaseLayoutMode::Compact,
                 )),
+            TitleMenuDefinition::action(t!("workspaceLayout.modern"))
+                .checked(!focused && mode == BaseLayoutMode::Modern)
+                .command(TitleMenuCommand::SetWorkspaceLayoutMode(
+                    BaseLayoutMode::Modern,
+                )),
             TitleMenuDefinition::action(t!("workspaceLayout.focus"))
                 .checked(focused)
                 .shortcut(self.display_shortcut_for("view.toggleWorkspaceFocus", "Alt+Enter"))

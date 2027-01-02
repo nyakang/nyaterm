@@ -1,6 +1,8 @@
 use crate::features::shell::status::ShellStatus;
 use crate::features::{
-    NyaTermApp, formatting::short_id, view_widgets::horizontal_resize_handle_visual,
+    NyaTermApp, formatting::short_id, view_widgets::horizontal_island_resize_handle_visual,
+    view_widgets::horizontal_resize_handle_visual,
+    view_widgets::vertical_island_resize_handle_visual,
     view_widgets::vertical_resize_handle_visual,
 };
 use crate::models::{
@@ -403,18 +405,25 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
+        let modern = self.workspace_modern_chrome();
         // tmux-projected splits (`tmux-split-*` ids from
         // `workspace_node_from_tmux`) are layout-locked at 50/50: the divider
         // is a plain line with no hover cursor or drag gesture, because the
         // tmux layout — not the pointer — owns the geometry.
         if split_id.starts_with("tmux-") {
             return match direction {
-                WorkspaceSplitDirection::Horizontal => {
-                    horizontal_resize_handle_visual(palette, false, false).into_any_element()
+                WorkspaceSplitDirection::Horizontal => if modern {
+                    horizontal_island_resize_handle_visual(palette, 4., false, false)
+                } else {
+                    horizontal_resize_handle_visual(palette, false, false)
                 }
-                WorkspaceSplitDirection::Vertical => {
-                    vertical_resize_handle_visual(palette, false, false).into_any_element()
+                .into_any_element(),
+                WorkspaceSplitDirection::Vertical => if modern {
+                    vertical_island_resize_handle_visual(palette, 4., false, false)
+                } else {
+                    vertical_resize_handle_visual(palette, false, false)
                 }
+                .into_any_element(),
             };
         }
         let dragging = self
@@ -426,13 +435,14 @@ impl NyaTermApp {
         let id = SharedString::from(format!("workspace-split-resize-{split_id}"));
         let hover_id = id.clone();
         let drag_id = id.clone();
+        let highlighted = self.shell.resize_handle_is_highlighted(&id);
         match direction {
             WorkspaceSplitDirection::Horizontal => deferred(
-                horizontal_resize_handle_visual(
-                    palette,
-                    dragging,
-                    self.shell.resize_handle_is_highlighted(&id),
-                )
+                if modern {
+                    horizontal_island_resize_handle_visual(palette, 4., dragging, highlighted)
+                } else {
+                    horizontal_resize_handle_visual(palette, dragging, highlighted)
+                }
                 .id(id.clone())
                 .cursor_row_resize()
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -455,11 +465,11 @@ impl NyaTermApp {
             )
             .into_any_element(),
             WorkspaceSplitDirection::Vertical => deferred(
-                vertical_resize_handle_visual(
-                    palette,
-                    dragging,
-                    self.shell.resize_handle_is_highlighted(&id),
-                )
+                if modern {
+                    vertical_island_resize_handle_visual(palette, 4., dragging, highlighted)
+                } else {
+                    vertical_resize_handle_visual(palette, dragging, highlighted)
+                }
                 .id(id.clone())
                 .cursor_col_resize()
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {

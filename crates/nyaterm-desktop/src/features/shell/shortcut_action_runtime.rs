@@ -8,13 +8,13 @@ use crate::shortcuts::{
     LockScreen, ManageSyncGroups, MultiplexSsh, MultiplexSshWithCommand, NewLocalTerminal,
     NewSession, NextTab, NextTerminalGroup, OpenAssets, OpenChat, OpenLayoutMenu, OpenMonitoring,
     OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup, QuickSwitch, RenameFile,
-    ResetZoom, SetCompactLayout, SetStandardLayout, ShortcutId, ShortcutInvocation,
-    ShowAllCommands, ShowCommandSuggestions, SwitchToTab, TemporarySshLink, TerminalClear,
-    TerminalClearAll, TerminalCommandNext, TerminalCommandPrevious, TerminalCommandSelect,
-    TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste,
-    TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen,
-    TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar,
-    ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
+    ResetZoom, SetCompactLayout, SetModernLayout, SetStandardLayout, ShortcutId,
+    ShortcutInvocation, ShowAllCommands, ShowCommandSuggestions, SwitchToTab, TemporarySshLink,
+    TerminalClear, TerminalClearAll, TerminalCommandNext, TerminalCommandPrevious,
+    TerminalCommandSelect, TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode,
+    TerminalPaste, TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar,
+    ToggleNativeFullscreen, TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording,
+    ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 
@@ -331,6 +331,10 @@ impl NyaTermApp {
                 self.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
                 self.focus_active_workspace_surface(window, cx);
             }
+            ShortcutId::SetModernLayout => {
+                self.set_workspace_layout_mode(BaseLayoutMode::Modern, cx);
+                self.focus_active_workspace_surface(window, cx);
+            }
             ShortcutId::ToggleNativeFullscreen => {
                 // RDP fullscreen is owned solely by Ctrl+Shift+Alt+F11. F11 keeps
                 // its ordinary native fullscreen behaviour for the workspace and
@@ -519,6 +523,7 @@ impl NyaTermApp {
             .on_action(direct_handler!(ToggleWorkspaceFocus, ToggleWorkspaceFocus))
             .on_action(direct_handler!(SetStandardLayout, SetStandardLayout))
             .on_action(direct_handler!(SetCompactLayout, SetCompactLayout))
+            .on_action(direct_handler!(SetModernLayout, SetModernLayout))
             .on_action(direct_handler!(
                 ToggleNativeFullscreen,
                 ToggleNativeFullscreen

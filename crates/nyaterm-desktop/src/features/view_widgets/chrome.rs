@@ -21,7 +21,8 @@ pub(in crate::features) fn logo_mark(
 }
 
 pub(in crate::features) use nyaterm_ui::resize_handle::{
-    horizontal_resize_handle_borderless, horizontal_resize_handle_visual,
+    horizontal_island_resize_handle_visual, horizontal_resize_handle_borderless,
+    horizontal_resize_handle_visual, vertical_island_resize_handle_visual,
     vertical_resize_handle_visual,
 };
 

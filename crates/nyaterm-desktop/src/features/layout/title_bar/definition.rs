@@ -99,6 +99,9 @@ impl TitleMenuCommand {
             Self::SetWorkspaceLayoutMode(BaseLayoutMode::Compact) => {
                 Box::new(shortcuts::SetCompactLayout)
             }
+            Self::SetWorkspaceLayoutMode(BaseLayoutMode::Modern) => {
+                Box::new(shortcuts::SetModernLayout)
+            }
             Self::TerminalCopy => Box::new(shortcuts::TerminalCopy),
             Self::TerminalPaste => Box::new(shortcuts::TerminalPaste),
             Self::TerminalFind => Box::new(shortcuts::TerminalFind),

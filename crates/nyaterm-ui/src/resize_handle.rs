@@ -96,3 +96,73 @@ fn horizontal_resize_handle_visual_impl(
                 }),
         )
 }
+
+/// Quiet vertical resize gutter between framed Modern island surfaces.
+/// Transparent at rest; displays a centered rounded pill indicator on hover/drag.
+pub fn vertical_island_resize_handle_visual(
+    palette: ThemePalette,
+    gap_px: f32,
+    dragging: bool,
+    highlighted: bool,
+) -> gpui::Div {
+    let pill_inset = if dragging { 4. } else { 12. };
+    let pill_color = if dragging {
+        rgba((palette.primary << 8) | 0xff)
+    } else if highlighted {
+        rgba((palette.primary << 8) | 0x99)
+    } else {
+        rgba(0x00000000)
+    };
+    div()
+        .relative()
+        .w(px(gap_px))
+        .h_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .absolute()
+                .top(px(pill_inset))
+                .bottom(px(pill_inset))
+                .w(px(3.))
+                .rounded_full()
+                .bg(pill_color),
+        )
+}
+
+/// Quiet horizontal resize gutter between framed Modern island surfaces.
+/// Transparent at rest; displays a centered rounded pill indicator on hover/drag.
+pub fn horizontal_island_resize_handle_visual(
+    palette: ThemePalette,
+    gap_px: f32,
+    dragging: bool,
+    highlighted: bool,
+) -> gpui::Div {
+    let pill_inset = if dragging { 4. } else { 12. };
+    let pill_color = if dragging {
+        rgba((palette.primary << 8) | 0xff)
+    } else if highlighted {
+        rgba((palette.primary << 8) | 0x99)
+    } else {
+        rgba(0x00000000)
+    };
+    div()
+        .relative()
+        .h(px(gap_px))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .absolute()
+                .left(px(pill_inset))
+                .right(px(pill_inset))
+                .h(px(3.))
+                .rounded_full()
+                .bg(pill_color),
+        )
+}

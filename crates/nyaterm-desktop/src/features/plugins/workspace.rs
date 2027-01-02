@@ -156,10 +156,9 @@ impl NyaTermApp {
             preview_accent: palette.primary,
         };
         let app = cx.weak_entity();
-        div()
+        let tab = div()
             .id(group.clone())
             .group(group.clone())
-            .h(px(36.))
             .min_w(px(118.))
             .max_w(px(236.))
             .px_2()
@@ -167,67 +166,75 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .border_r_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(if selected {
-                palette.surface
-            } else {
+            .relative();
+        self.style_workspace_strip_tab(
+            tab,
+            selected,
+            self.shell_surface_color(if self.workspace_modern_chrome() {
                 palette.bg
-            }))
-            .hover(move |style| style.bg(rgb(palette.hover)))
-            .on_click(cx.listener(move |app, _, window, cx| {
-                app.activate_workspace_tab(&click_key, cx);
-                app.focus_active_workspace_surface(window, cx);
-            }))
-            .on_mouse_down(
-                gpui::MouseButton::Middle,
-                cx.listener(move |app, _, _, cx| {
+            } else {
+                palette.surface
+            }),
+            if self.workspace_modern_chrome() {
+                gpui::rgba(0x00000000)
+            } else {
+                self.shell_surface_color(palette.bg)
+            },
+        )
+        .hover(move |style| style.bg(rgb(palette.hover)))
+        .on_click(cx.listener(move |app, _, window, cx| {
+            app.activate_workspace_tab(&click_key, cx);
+            app.focus_active_workspace_surface(window, cx);
+        }))
+        .on_mouse_down(
+            gpui::MouseButton::Middle,
+            cx.listener(move |app, _, _, cx| {
+                cx.stop_propagation();
+                app.close_plugin_details(&close_key, cx);
+            }),
+        )
+        .on_drag(payload, move |payload, position, window, cx| {
+            let _ = app.update(cx, |app, cx| {
+                app.begin_session_tab_drag(payload, position, window, cx)
+            });
+            cx.new(|_| SessionTabDragPreview::new(payload.clone(), position))
+        })
+        .on_drop(
+            cx.listener(move |app, payload: &WorkspaceTabDragPayload, _, cx| {
+                if payload.source_workspace_id != app.workspace_id {
+                    app.clear_session_tab_drag(cx);
+                    return;
+                }
+                app.reorder_session_relative(
+                    payload.tab_id.layout_key(),
+                    layout_key.clone(),
+                    false,
+                    cx,
+                );
+            }),
+        )
+        .child(nyaterm_ui::icons::mono_icon(
+            "icons/extensions.svg",
+            rgb(palette.text_muted).into(),
+            16.,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .child(title),
+        )
+        .child(
+            NyaTabCloseButton::new("close", group, palette, t!("common.close"))
+                .active(selected)
+                .on_click(cx.listener(move |app, _, _, cx| {
                     cx.stop_propagation();
-                    app.close_plugin_details(&close_key, cx);
-                }),
-            )
-            .on_drag(payload, move |payload, position, window, cx| {
-                let _ = app.update(cx, |app, cx| {
-                    app.begin_session_tab_drag(payload, position, window, cx)
-                });
-                cx.new(|_| SessionTabDragPreview::new(payload.clone(), position))
-            })
-            .on_drop(
-                cx.listener(move |app, payload: &WorkspaceTabDragPayload, _, cx| {
-                    if payload.source_workspace_id != app.workspace_id {
-                        app.clear_session_tab_drag(cx);
-                        return;
-                    }
-                    app.reorder_session_relative(
-                        payload.tab_id.layout_key(),
-                        layout_key.clone(),
-                        false,
-                        cx,
-                    );
-                }),
-            )
-            .child(nyaterm_ui::icons::mono_icon(
-                "icons/extensions.svg",
-                rgb(palette.text_muted).into(),
-                16.,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .child(title),
-            )
-            .child(
-                NyaTabCloseButton::new("close", group, palette, t!("common.close"))
-                    .active(selected)
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        cx.stop_propagation();
-                        app.close_plugin_details(&key, cx);
-                    })),
-            )
-            .into_any_element()
+                    app.close_plugin_details(&key, cx);
+                })),
+        )
+        .into_any_element()
     }
 }
 

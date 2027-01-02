@@ -152,11 +152,10 @@ impl NyaTermApp {
         };
         let app = cx.weak_entity();
         let drag_app = app;
-        div()
+        let tab = div()
             .id("monitoring-tab")
             .debug_selector(|| "monitoring-tab".into())
             .group(tab_group.clone())
-            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -165,122 +164,117 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(
-                !selected && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
-            )
-            .bg(if selected {
-                self.shell_surface_color(palette.bg)
-            } else {
-                rgba(0x00000000)
-            })
-            .cursor_default()
-            .hover(move |this| this.bg(hover_bg))
-            .tooltip(move |window, cx| NyaTooltip::new(title.clone()).build(window, cx))
-            .on_click(cx.listener(move |app, _, _, cx| app.activate_workspace_tab(&click_key, cx)))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |app, _, _, cx| {
-                    cx.stop_propagation();
-                    app.request_workspace_tabs_close(vec![key.clone()], None, cx);
-                }),
-            )
-            .on_drag(payload, move |payload, position, window, cx| {
-                let _ = drag_app.update(cx, |app, cx| {
-                    app.begin_session_tab_drag(payload, position, window, cx)
-                });
-                cx.new(|_| SessionTabDragPreview::new(payload.clone(), position))
-            })
-            .on_drop(
-                cx.listener(move |app, payload: &WorkspaceTabDragPayload, _, cx| {
-                    let group = app.shell.terminal_group_for_tab(&drop_key);
-                    if payload.tab_id.is_start()
-                        && (payload.source_workspace_id != app.workspace_id
-                            || payload.source_group_id != group)
-                    {
-                        app.clear_session_tab_drag(cx);
-                        return;
-                    }
-                    app.accept_session_tab_drop(payload, cx);
-                    if app.commit_session_tab_preview(payload, &group, cx) {
-                        return;
-                    }
-                    if payload.source_workspace_id == app.workspace_id {
-                        app.reorder_session_relative(
-                            payload.tab_id.layout_key(),
-                            drop_key.clone(),
-                            false,
-                            cx,
-                        );
-                    }
-                }),
-            )
-            .when(selected, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.))
-                        .bg(rgb(palette.primary)),
-                )
-            })
-            .child(
+            .relative();
+        self.style_workspace_strip_tab(
+            tab,
+            selected,
+            self.shell_surface_color(palette.bg),
+            rgba(0x00000000),
+        )
+        .cursor_default()
+        .hover(move |this| this.bg(hover_bg))
+        .tooltip(move |window, cx| NyaTooltip::new(title.clone()).build(window, cx))
+        .on_click(cx.listener(move |app, _, _, cx| app.activate_workspace_tab(&click_key, cx)))
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |app, _, _, cx| {
+                cx.stop_propagation();
+                app.request_workspace_tabs_close(vec![key.clone()], None, cx);
+            }),
+        )
+        .on_drag(payload, move |payload, position, window, cx| {
+            let _ = drag_app.update(cx, |app, cx| {
+                app.begin_session_tab_drag(payload, position, window, cx)
+            });
+            cx.new(|_| SessionTabDragPreview::new(payload.clone(), position))
+        })
+        .on_drop(
+            cx.listener(move |app, payload: &WorkspaceTabDragPayload, _, cx| {
+                let group = app.shell.terminal_group_for_tab(&drop_key);
+                if payload.tab_id.is_start()
+                    && (payload.source_workspace_id != app.workspace_id
+                        || payload.source_group_id != group)
+                {
+                    app.clear_session_tab_drag(cx);
+                    return;
+                }
+                app.accept_session_tab_drop(payload, cx);
+                if app.commit_session_tab_preview(payload, &group, cx) {
+                    return;
+                }
+                if payload.source_workspace_id == app.workspace_id {
+                    app.reorder_session_relative(
+                        payload.tab_id.layout_key(),
+                        drop_key.clone(),
+                        false,
+                        cx,
+                    );
+                }
+            }),
+        )
+        .when(selected, |this| {
+            this.child(
                 div()
-                    .size(px(14.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        svg()
-                            .path("icons/resources.svg")
-                            .size(px(14.))
-                            .text_color(rgb(palette.text_muted)),
-                    ),
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .bg(rgb(palette.primary)),
             )
-            .child(
-                div()
-                    .min_w(px(12.))
-                    .flex_none()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(number.to_string()),
+        })
+        .child(
+            div()
+                .size(px(14.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path("icons/resources.svg")
+                        .size(px(14.))
+                        .text_color(rgb(palette.text_muted)),
+                ),
+        )
+        .child(
+            div()
+                .min_w(px(12.))
+                .flex_none()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(palette.text_dimmed))
+                .child(number.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .max_w(px(160.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .text_color(rgb(if selected {
+                    palette.text
+                } else {
+                    palette.text_muted
+                }))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(t!("monitoring.title")),
+        )
+        .child(
+            NyaTabCloseButton::new(
+                "monitoring-tab-close",
+                tab_group,
+                palette,
+                t!("common.close"),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .max_w(px(160.))
-                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .text_color(rgb(if selected {
-                        palette.text
-                    } else {
-                        palette.text_muted
-                    }))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(t!("monitoring.title")),
-            )
-            .child(
-                NyaTabCloseButton::new(
-                    "monitoring-tab-close",
-                    tab_group,
-                    palette,
-                    t!("common.close"),
-                )
-                .active(selected)
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
-                })),
-            )
-            .into_any_element()
+            .active(selected)
+            .on_click(cx.listener(move |app, _, _, cx| {
+                app.request_workspace_tabs_close(vec![close_key.clone()], None, cx);
+            })),
+        )
+        .into_any_element()
     }
 }
 

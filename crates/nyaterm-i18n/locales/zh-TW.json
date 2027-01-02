@@ -5432,6 +5432,7 @@
       "toggleWorkspaceFocus": "切換工作區專注模式",
       "layoutStandard": "使用標準工作區版面配置",
       "layoutCompact": "使用精簡工作區版面配置",
+      "layoutModern": "使用現代工作區版面配置",
       "openLayoutMenu": "開啟工作區配置選單",
       "focusCommandNotes": "聚焦命令備註",
       "toggleCommandNotesPanel": "開啟命令備註面板"
@@ -7157,6 +7158,8 @@
     "standardDesc": "完整工作區，方便多種工具協作。",
     "compact": "精簡",
     "compactDesc": "保留常用工具，減少控制項間距。",
+    "modern": "現代",
+    "modernDesc": "分層圓角工作區與柔和間距，突顯目前工作階段。",
     "focus": "專注",
     "focusDesc": "暫時收起輔助面板，保留目前工作。",
     "focusHint": "版面模式立即生效；自訂項目在套用後生效。",

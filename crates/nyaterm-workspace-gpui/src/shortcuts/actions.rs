@@ -42,6 +42,7 @@ actions!(
         ToggleWorkspaceFocus,
         SetStandardLayout,
         SetCompactLayout,
+        SetModernLayout,
         OpenLayoutMenu,
         ToggleNativeFullscreen,
         ToggleRdpFullscreen,

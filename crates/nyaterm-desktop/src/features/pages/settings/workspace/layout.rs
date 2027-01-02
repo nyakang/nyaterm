@@ -20,11 +20,7 @@ impl SettingsPanel {
         };
         let palette = self.theme_palette();
         let focus = self.settings.workspace_focus_active;
-        let mut cards = div()
-            .flex()
-            .gap_3()
-            .when(self.content_width < 620., |this| this.flex_col());
-        for (id, mode, title, description) in [
+        let card_defs = [
             (
                 "workspace-layout-standard",
                 Some(BaseLayoutMode::Standard),
@@ -38,84 +34,128 @@ impl SettingsPanel {
                 t!("workspaceLayout.compactDesc"),
             ),
             (
+                "workspace-layout-modern",
+                Some(BaseLayoutMode::Modern),
+                t!("workspaceLayout.modern"),
+                t!("workspaceLayout.modernDesc"),
+            ),
+            (
                 "workspace-layout-focus",
                 None,
                 t!("workspaceLayout.focus"),
                 t!("workspaceLayout.focusDesc"),
             ),
-        ] {
+        ];
+        let build_card = |(id, mode, title, description): (
+            &'static str,
+            Option<BaseLayoutMode>,
+            std::borrow::Cow<'static, str>,
+            std::borrow::Cow<'static, str>,
+        )| {
             let selected = mode.as_ref().map_or(focus, |mode| {
                 !focus && *mode == self.settings.workspace_layout_mode
             });
-            let compact = mode != Some(BaseLayoutMode::Standard);
-            let is_focus = mode.is_none();
-            let preview = layout_preview(palette, compact, is_focus);
-            cards = cards.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div().w_full().debug_selector(move || id.into()).child(
-                            NyaButton::new(id, title.clone())
-                                .full_width()
-                                .height(px(112.))
-                                .selected(selected)
-                                .selected_colors(
-                                    rgb(palette.surface_elevated)
-                                        .blend(rgb(palette.primary).opacity(0.12)),
-                                    rgb(palette.primary),
-                                )
-                                .rich_label(
-                                    div()
-                                        .w_full()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(preview)
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(div().size(px(16.)))
-                                                .child(div().child(title))
-                                                .child(div().size(px(16.)).when(
-                                                    selected,
-                                                    |this| {
-                                                        this.child(
-                                                            svg()
-                                                                .path("icons/check.svg")
-                                                                .size(px(16.))
-                                                                .text_color(rgb(palette.primary)),
-                                                        )
-                                                    },
-                                                )),
-                                        ),
-                                )
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    panel.with_app(cx, |app, cx| {
-                                        if let Some(mode) = &mode {
-                                            app.set_workspace_layout_mode(mode.clone(), cx);
-                                        } else {
-                                            app.enter_workspace_focus(cx);
-                                        }
-                                    });
-                                })),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette.text_muted))
-                            .child(description),
+            let preview_kind = match mode {
+                Some(BaseLayoutMode::Standard) => LayoutPreviewKind::Standard,
+                Some(BaseLayoutMode::Compact) => LayoutPreviewKind::Compact,
+                Some(BaseLayoutMode::Modern) => LayoutPreviewKind::Modern,
+                Some(BaseLayoutMode::Unknown(_)) => LayoutPreviewKind::Standard,
+                None => LayoutPreviewKind::Focus,
+            };
+            let preview = layout_preview(palette, preview_kind);
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div().w_full().debug_selector(move || id.into()).child(
+                        NyaButton::new(id, title.clone())
+                            .full_width()
+                            .height(px(112.))
+                            .selected(selected)
+                            .selected_colors(
+                                rgb(palette.surface_elevated)
+                                    .blend(rgb(palette.primary).opacity(0.12)),
+                                rgb(palette.primary),
+                            )
+                            .rich_label(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(preview)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(div().size(px(16.)))
+                                            .child(div().child(title))
+                                            .child(div().size(px(16.)).when(selected, |this| {
+                                                this.child(
+                                                    svg()
+                                                        .path("icons/check.svg")
+                                                        .size(px(16.))
+                                                        .text_color(rgb(palette.primary)),
+                                                )
+                                            })),
+                                    ),
+                            )
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.with_app(cx, |app, cx| {
+                                    if let Some(mode) = &mode {
+                                        app.set_workspace_layout_mode(mode.clone(), cx);
+                                    } else {
+                                        app.enter_workspace_focus(cx);
+                                    }
+                                });
+                            })),
                     ),
-            );
-        }
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(description),
+                )
+        };
+        let cards = if self.content_width >= 760. {
+            div()
+                .flex()
+                .gap_3()
+                .children(card_defs.into_iter().map(build_card))
+        } else if self.content_width >= 480. {
+            let [standard, compact, modern, focus_card] = card_defs;
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(build_card(standard))
+                        .child(build_card(compact)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(build_card(modern))
+                        .child(build_card(focus_card)),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .children(card_defs.into_iter().map(build_card))
+        };
         let selected = draft.profile(&self.settings.workspace_layout_mode);
         let mut rows = settings_preference_rows(palette);
         for (id, key, choices, value) in [
@@ -205,7 +245,135 @@ impl SettingsPanel {
     }
 }
 
-fn layout_preview(palette: ThemePalette, compact: bool, focus: bool) -> impl IntoElement {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayoutPreviewKind {
+    Standard,
+    Compact,
+    Modern,
+    Focus,
+}
+
+fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoElement {
+    if kind == LayoutPreviewKind::Modern {
+        return div()
+            .w(px(120.))
+            .h(px(66.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded_sm()
+            .border_1()
+            .border_color(rgb(palette.border))
+            .bg(rgb(palette.surface))
+            .child(
+                div()
+                    .h(px(10.))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .w(px(40.))
+                            .h(px(5.))
+                            .rounded(px(2.5))
+                            .bg(rgb(palette.hover)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .gap(px(2.))
+                    .px(px(3.))
+                    .pb(px(3.))
+                    .child(
+                        div()
+                            .w(px(6.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(3.))
+                            .pt(px(3.))
+                            .child(div().size(px(4.)).rounded(px(1.5)).bg(rgb(palette.primary)))
+                            .child(
+                                div()
+                                    .size(px(4.))
+                                    .rounded(px(1.5))
+                                    .bg(rgb(palette.text_muted)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(22.))
+                            .h_full()
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(gpui::rgba(palette.card_border_rgba()))
+                            .bg(rgb(palette.modern_island_surface())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(gpui::rgba(palette.card_border_rgba()))
+                            .bg(rgb(palette.bg))
+                            .child(
+                                div()
+                                    .h(px(6.))
+                                    .w_full()
+                                    .flex()
+                                    .items_end()
+                                    .px(px(2.))
+                                    .bg(rgb(palette.modern_tab_strip_surface()))
+                                    .child(
+                                        div()
+                                            .w(px(16.))
+                                            .h(px(4.5))
+                                            .rounded_t(px(2.))
+                                            .bg(rgb(palette.bg)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(3.))
+                                    .p(px(5.))
+                                    .children([26., 34., 20.].into_iter().map(|width| {
+                                        div().w(px(width)).h(px(2.)).bg(rgb(palette.text_muted))
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(6.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(3.))
+                            .pt(px(3.))
+                            .child(
+                                div()
+                                    .size(px(4.))
+                                    .rounded(px(1.5))
+                                    .bg(rgb(palette.text_muted)),
+                            ),
+                    ),
+            )
+            .into_any_element();
+    }
+    let compact = kind != LayoutPreviewKind::Standard;
+    let focus = kind == LayoutPreviewKind::Focus;
     let title = div().h(px(9.)).w_full().bg(rgb(palette.hover));
     let tabs = div().h(px(6.)).w_full().bg(rgb(palette.border));
     div()
@@ -261,4 +429,5 @@ fn layout_preview(palette: ThemePalette, compact: bool, focus: bool) -> impl Int
                     )
                 }),
         )
+        .into_any_element()
 }

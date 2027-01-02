@@ -64,14 +64,30 @@ pub fn rail(
     top: gpui::Div,
     bottom: gpui::Div,
 ) -> gpui::Stateful<gpui::Div> {
+    rail_with_chrome(side, width, background, palette, top, bottom, true)
+}
+
+pub fn rail_with_chrome(
+    side: RailSide,
+    width: f32,
+    background: gpui::Rgba,
+    palette: ThemePalette,
+    top: gpui::Div,
+    bottom: gpui::Div,
+    draw_edge: bool,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .w(px(width))
         .flex_none()
         .flex()
         .flex_col()
         .border_color(rgba(palette.hairline_border_rgba()))
-        .when(side == RailSide::Left, |this| this.border_r_1())
-        .when(side == RailSide::Right, |this| this.border_l_1())
+        .when(draw_edge && side == RailSide::Left, |this| {
+            this.border_r_1()
+        })
+        .when(draw_edge && side == RailSide::Right, |this| {
+            this.border_l_1()
+        })
         .bg(background)
         .id(SharedString::from(match side {
             RailSide::Left => "activity-bar-left",

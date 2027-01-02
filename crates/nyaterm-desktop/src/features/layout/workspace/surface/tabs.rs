@@ -65,12 +65,11 @@ impl NyaTermApp {
         let right_target = action_target.clone();
         let close_request_id = request_id.clone();
         let spinner_id = SharedString::from(format!("pending-session-spinner-{request_id}"));
-        div()
+        let tab = div()
             .id(SharedString::from(format!(
                 "pending-session-tab-{request_id}"
             )))
             .debug_selector(|| format!("pending-session-tab-{request_id}"))
-            .h_full()
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -78,122 +77,117 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(!active && !self.workspace_title_tabs_integrated(), |this| {
-                this.border_b_1()
-            })
-            .bg(if active {
-                self.shell_surface_color(palette.hover)
-            } else {
-                self.shell_surface_color(palette.bg)
-            })
-            .cursor_default()
-            .hover(move |this| this.bg(hover_bg))
-            .when(active, |this| {
-                this.child(
-                    div()
-                        .debug_selector(|| format!("pending-session-tab-active-{request_id}"))
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.))
-                        .bg(rgb(palette.primary)),
+            .relative();
+        self.style_workspace_strip_tab(
+            tab,
+            active,
+            self.shell_surface_color(palette.hover),
+            self.shell_surface_color(palette.bg),
+        )
+        .cursor_default()
+        .hover(move |this| this.bg(hover_bg))
+        .when(active, |this| {
+            this.child(
+                div()
+                    .debug_selector(|| format!("pending-session-tab-active-{request_id}"))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .bg(rgb(palette.primary)),
+            )
+        })
+        .child(
+            div()
+                .size(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(connection_spinner(
+                    spinner_id,
+                    rgb(palette.primary).into(),
+                    14.,
+                )),
+        )
+        .child(
+            div()
+                .min_w(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(palette.text_muted))
+                .child(format!("{tab_number}")),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .font_weight(FontWeight::NORMAL)
+                .text_color(if active {
+                    rgb(palette.text)
+                } else {
+                    rgb(palette.text_muted)
+                })
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(truncate_preview(&pending_name, 28)),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!(
+                    "pending-session-tab-close-{close_request_id}"
+                )))
+                .debug_selector(|| format!("pending-session-tab-close-{close_request_id}"))
+                .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .tooltip(|window, cx| {
+                    nyaterm_ui::NyaTooltip::new(t!("common.close").to_string()).build(window, cx)
+                })
+                .group(SharedString::from(format!(
+                    "pending-session-tab-close-group-{close_request_id}"
+                )))
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .hover(|this| this.bg(rgb(palette.border)).text_color(rgb(palette.danger)))
+                .child(
+                    svg()
+                        .size(px(13.))
+                        .path("icons/window/close.svg")
+                        .text_color(rgb(palette.text_muted))
+                        .group_hover(
+                            SharedString::from(format!(
+                                "pending-session-tab-close-group-{close_request_id}"
+                            )),
+                            |this| this.text_color(rgb(palette.danger)),
+                        ),
                 )
-            })
-            .child(
-                div()
-                    .size(px(14.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(connection_spinner(
-                        spinner_id,
-                        rgb(palette.primary).into(),
-                        14.,
-                    )),
-            )
-            .child(
-                div()
-                    .min_w(px(12.))
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(palette.text_muted))
-                    .child(format!("{tab_number}")),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(if active {
-                        rgb(palette.text)
-                    } else {
-                        rgb(palette.text_muted)
-                    })
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(truncate_preview(&pending_name, 28)),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!(
-                        "pending-session-tab-close-{close_request_id}"
-                    )))
-                    .debug_selector(|| format!("pending-session-tab-close-{close_request_id}"))
-                    .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .tooltip(|window, cx| {
-                        nyaterm_ui::NyaTooltip::new(t!("common.close").to_string())
-                            .build(window, cx)
-                    })
-                    .group(SharedString::from(format!(
-                        "pending-session-tab-close-group-{close_request_id}"
-                    )))
-                    .size(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_sm()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .hover(|this| this.bg(rgb(palette.border)).text_color(rgb(palette.danger)))
-                    .child(
-                        svg()
-                            .size(px(13.))
-                            .path("icons/window/close.svg")
-                            .text_color(rgb(palette.text_muted))
-                            .group_hover(
-                                SharedString::from(format!(
-                                    "pending-session-tab-close-group-{close_request_id}"
-                                )),
-                                |this| this.text_color(rgb(palette.danger)),
-                            ),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.close_pending_session_start(close_request_id.clone(), cx);
-                    })),
-            )
-            .on_click(cx.listener(move |this, event, window, cx| {
-                this.handle_tab_target_click(action_target.clone(), event, window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |this, event, window, cx| {
-                    this.handle_tab_target_mouse_down(middle_target.clone(), event, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event, window, cx| {
-                    this.handle_tab_target_mouse_down(right_target.clone(), event, window, cx);
-                }),
-            )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_pending_session_start(close_request_id.clone(), cx);
+                })),
+        )
+        .on_click(cx.listener(move |this, event, window, cx| {
+            this.handle_tab_target_click(action_target.clone(), event, window, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |this, event, window, cx| {
+                this.handle_tab_target_mouse_down(middle_target.clone(), event, window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event, window, cx| {
+                this.handle_tab_target_mouse_down(right_target.clone(), event, window, cx);
+            }),
+        )
     }
 
     fn failed_session_tab(
@@ -249,12 +243,11 @@ impl NyaTermApp {
         };
         let app = cx.weak_entity();
         let drop_request_id = request_id.clone();
-        div()
+        let tab = div()
             .id(SharedString::from(format!(
                 "failed-session-tab-{request_id}"
             )))
             .debug_selector(|| format!("failed-session-tab-{request_id}"))
-            .h_full()
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -262,137 +255,132 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(!active && !self.workspace_title_tabs_integrated(), |this| {
-                this.border_b_1()
-            })
-            .bg(if active {
-                rgba((accent << 8) | 0x24)
-            } else {
-                rgba((accent << 8) | 0x12)
-            })
-            .cursor_default()
-            .when(source, |this| {
-                this.opacity(if local_preview { 0. } else { 0.55 })
-            })
-            .on_drag(payload, move |payload, position, window, cx| {
-                // GPUI installs the active drag after this constructor returns.
-                window.defer(cx, |window, cx| {
-                    cx.set_active_drag_cursor_style(gpui::CursorStyle::ClosedHand, window);
-                });
-                let _ = app.update(cx, |app, cx| {
-                    app.begin_session_tab_drag(payload, position, window, cx)
-                });
-                cx.new(|_| SessionTabDragPreview::new(payload.clone(), position).with_width(width))
-            })
-            .on_drop(
-                cx.listener(move |app, payload: &WorkspaceTabDragPayload, _, cx| {
-                    app.drop_on_session_start_tab(payload, &group, &drop_request_id, cx);
-                }),
+            .relative();
+        self.style_workspace_strip_tab(
+            tab,
+            active,
+            rgba((accent << 8) | 0x24),
+            rgba((accent << 8) | 0x12),
+        )
+        .cursor_default()
+        .when(source, |this| {
+            this.opacity(if local_preview { 0. } else { 0.55 })
+        })
+        .on_drag(payload, move |payload, position, window, cx| {
+            // GPUI installs the active drag after this constructor returns.
+            window.defer(cx, |window, cx| {
+                cx.set_active_drag_cursor_style(gpui::CursorStyle::ClosedHand, window);
+            });
+            let _ = app.update(cx, |app, cx| {
+                app.begin_session_tab_drag(payload, position, window, cx)
+            });
+            cx.new(|_| SessionTabDragPreview::new(payload.clone(), position).with_width(width))
+        })
+        .on_drop(
+            cx.listener(move |app, payload: &WorkspaceTabDragPayload, _, cx| {
+                app.drop_on_session_start_tab(payload, &group, &drop_request_id, cx);
+            }),
+        )
+        .hover(|this| this.bg(rgba((accent << 8) | 0x24)))
+        .when(active, |this| {
+            this.child(
+                div()
+                    .debug_selector(|| format!("failed-session-tab-active-{request_id}"))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .bg(rgb(accent)),
             )
-            .hover(|this| this.bg(rgba((accent << 8) | 0x24)))
-            .when(active, |this| {
-                this.child(
-                    div()
-                        .debug_selector(|| format!("failed-session-tab-active-{request_id}"))
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.))
-                        .bg(rgb(accent)),
+        })
+        .child(
+            div()
+                .size(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .size(px(12.))
+                        .path("icons/session/disconnect.svg")
+                        .text_color(rgb(accent)),
+                ),
+        )
+        .child(
+            div()
+                .min_w(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(palette.text_muted))
+                .child(format!("{tab_number}")),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .font_weight(FontWeight::NORMAL)
+                .text_color(rgb(accent))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(truncate_preview(&failed_name, 28)),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!(
+                    "failed-session-tab-close-{close_request_id}"
+                )))
+                .debug_selector(|| format!("failed-session-tab-close-{close_request_id}"))
+                .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .tooltip(|window, cx| {
+                    nyaterm_ui::NyaTooltip::new(t!("common.close").to_string()).build(window, cx)
+                })
+                .group(SharedString::from(format!(
+                    "failed-session-tab-close-group-{close_request_id}"
+                )))
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .hover(|this| this.bg(rgb(palette.border)).text_color(rgb(accent)))
+                .child(
+                    svg()
+                        .size(px(13.))
+                        .path("icons/window/close.svg")
+                        .text_color(rgb(palette.text_muted))
+                        .group_hover(
+                            SharedString::from(format!(
+                                "failed-session-tab-close-group-{close_request_id}"
+                            )),
+                            |this| this.text_color(rgb(accent)),
+                        ),
                 )
-            })
-            .child(
-                div()
-                    .size(px(14.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        svg()
-                            .size(px(12.))
-                            .path("icons/session/disconnect.svg")
-                            .text_color(rgb(accent)),
-                    ),
-            )
-            .child(
-                div()
-                    .min_w(px(12.))
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(palette.text_muted))
-                    .child(format!("{tab_number}")),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(rgb(accent))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(truncate_preview(&failed_name, 28)),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!(
-                        "failed-session-tab-close-{close_request_id}"
-                    )))
-                    .debug_selector(|| format!("failed-session-tab-close-{close_request_id}"))
-                    .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .tooltip(|window, cx| {
-                        nyaterm_ui::NyaTooltip::new(t!("common.close").to_string())
-                            .build(window, cx)
-                    })
-                    .group(SharedString::from(format!(
-                        "failed-session-tab-close-group-{close_request_id}"
-                    )))
-                    .size(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_sm()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .hover(|this| this.bg(rgb(palette.border)).text_color(rgb(accent)))
-                    .child(
-                        svg()
-                            .size(px(13.))
-                            .path("icons/window/close.svg")
-                            .text_color(rgb(palette.text_muted))
-                            .group_hover(
-                                SharedString::from(format!(
-                                    "failed-session-tab-close-group-{close_request_id}"
-                                )),
-                                |this| this.text_color(rgb(accent)),
-                            ),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.close_failed_session_start(close_request_id.clone(), cx);
-                    })),
-            )
-            .on_click(cx.listener(move |this, event, window, cx| {
-                this.handle_tab_target_click(action_target.clone(), event, window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |this, event, window, cx| {
-                    this.handle_tab_target_mouse_down(middle_target.clone(), event, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event, window, cx| {
-                    this.handle_tab_target_mouse_down(right_target.clone(), event, window, cx);
-                }),
-            )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_failed_session_start(close_request_id.clone(), cx);
+                })),
+        )
+        .on_click(cx.listener(move |this, event, window, cx| {
+            this.handle_tab_target_click(action_target.clone(), event, window, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |this, event, window, cx| {
+                this.handle_tab_target_mouse_down(middle_target.clone(), event, window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event, window, cx| {
+                this.handle_tab_target_mouse_down(right_target.clone(), event, window, cx);
+            }),
+        )
     }
 
     pub(in crate::features) fn main_surface(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -526,13 +514,6 @@ impl NyaTermApp {
             }
         };
         let drag_icon = tab_icon.clone();
-        let bg = if let Some(custom_color) = custom_color {
-            rgba((custom_color << 8) | if is_active { 0x24 } else { 0x14 })
-        } else if is_active {
-            self.shell_surface_color(palette.bg)
-        } else {
-            rgba(0x00000000)
-        };
         let hover_bg = if let Some(custom_color) = custom_color {
             rgba((custom_color << 8) | if is_active { 0x32 } else { 0x22 })
         } else {
@@ -565,13 +546,22 @@ impl NyaTermApp {
         let drag_source_app = cx.entity().downgrade();
         let hover_card = self.session_tab_hover_card(&session.id, palette);
 
+        let active_bg = if let Some(custom_color) = custom_color {
+            rgba((custom_color << 8) | 0x24)
+        } else {
+            self.shell_surface_color(palette.bg)
+        };
+        let inactive_bg = if let Some(custom_color) = custom_color {
+            rgba((custom_color << 8) | 0x14)
+        } else {
+            rgba(0x00000000)
+        };
         let tab = div()
             .id(SharedString::from(format!("session-tab-{session_id}")))
             .debug_selector(|| format!("session-tab-{session_id}"))
             .group(tab_group_name.clone())
             // Keep the strip height definite for the title's hover-card host
             // and fixed-size trailing actions.
-            .h(px(self.workspace_tab_height()))
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -580,9 +570,9 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap(px(6.))
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
+            .relative();
+        let tab = self
+            .style_workspace_strip_tab(tab, is_active, active_bg, inactive_bg)
             .when(send_preview, |el| {
                 el.child(
                     div()
@@ -592,11 +582,6 @@ impl NyaTermApp {
                         .border_color(rgb(palette.primary)),
                 )
             })
-            .when(
-                !is_active && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
-            )
-            .bg(bg)
             .when(is_disconnected, |this| this.opacity(0.78))
             .when(is_drag_source, |this| {
                 this.opacity(if has_local_preview { 0. } else { 0.55 })
@@ -711,6 +696,7 @@ impl NyaTermApp {
             hover_card,
             suspended: self.session.dialog_tab_actions_target().is_some()
                 || self.session.tab_drag_is_pending(),
+            modern: self.workspace_modern_chrome(),
             icon: tab_icon(),
             sync,
         }
@@ -834,6 +820,7 @@ impl NyaTermApp {
         let drag_workspace = self.workspace_id;
         let mut motion_order = Vec::new();
         let tab_scroll_for_wheel = tab_scroll.clone();
+        let modern = self.workspace_modern_chrome();
         let mut tabs = div()
             .id(SharedString::from(format!(
                 "session-tab-strip-scroll-{}",
@@ -842,7 +829,13 @@ impl NyaTermApp {
             .h_full()
             .w_full()
             .flex()
-            .items_center()
+            .when(modern && !integrated_tabs, |this| {
+                this.items_end().gap(px(2.)).pt(px(4.)).pl(px(4.))
+            })
+            .when(modern && integrated_tabs, |this| {
+                this.items_center().gap(px(2.)).px(px(2.))
+            })
+            .when(!modern, |this| this.items_center())
             // Keep tab overflow scrollable without painting a scrollbar over the tabs;
             // the wheel handler and open-tabs menu provide overflow navigation.
             .overflow_x_scroll()
@@ -977,8 +970,13 @@ impl NyaTermApp {
                     .h_full()
                     .min_w(px(SESSION_TAB_END_DROP_TARGET_MIN_WIDTH))
                     .flex_1()
-                    .when(!integrated_tabs, |this| this.border_b_1())
-                    .border_color(rgb(palette.border))
+                    .when(!integrated_tabs, |this| {
+                        this.border_b_1().border_color(if modern {
+                            rgba(palette.divider_border_rgba())
+                        } else {
+                            rgb(palette.border).into()
+                        })
+                    })
                     .children(title_drag_space)
                     .hover(move |this| this.bg(shell_hover_bg))
                     .drag_over::<WorkspaceTabDragPayload>(move |this, payload, _, _| {
@@ -1013,8 +1011,13 @@ impl NyaTermApp {
                     )))
                     .h_full()
                     .flex_1()
-                    .when(!integrated_tabs, |this| this.border_b_1())
-                    .border_color(rgb(palette.border))
+                    .when(!integrated_tabs, |this| {
+                        this.border_b_1().border_color(if modern {
+                            rgba(palette.divider_border_rgba())
+                        } else {
+                            rgb(palette.border).into()
+                        })
+                    })
                     .children(title_drag_space)
                     .drag_over::<WorkspaceTabDragPayload>(move |this, _, _, _| {
                         this.bg(shell_hover_bg)
@@ -1052,8 +1055,17 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_0()
-            .when(!integrated_tabs, |this| this.border_l_1().border_b_1())
-            .border_color(rgb(palette.border));
+            .when(!integrated_tabs && !modern, |this| {
+                this.border_l_1()
+                    .border_b_1()
+                    .border_color(rgb(palette.border))
+            })
+            .when(!integrated_tabs && modern, |this| {
+                this.pr(px(4.))
+                    .gap(px(2.))
+                    .border_b_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
+            });
 
         if show_open_tabs_menu {
             let open_tabs_trigger = div()
@@ -1139,13 +1151,13 @@ impl NyaTermApp {
                 "workspace-new-session-menu-{}",
                 group_id.as_deref().unwrap_or("main")
             )))
-            .w(px(SESSION_TAB_ACTION_SIZE))
-            .h(px(action_height))
+            .w(px(if modern { 28. } else { SESSION_TAB_ACTION_SIZE }))
+            .h(px(if modern { 26. } else { action_height }))
             .flex()
             .items_center()
             .justify_center()
-            .when(!integrated_tabs, |this| this.border_r_1())
-            .when(integrated_tabs, |this| this.rounded_sm())
+            .when(!integrated_tabs && !modern, |this| this.border_r_1())
+            .when(integrated_tabs || modern, |this| this.rounded(px(6.)))
             .border_color(rgb(palette.border))
             .bg(if new_session_menu {
                 self.shell_surface_color(palette.hover)
@@ -1260,7 +1272,11 @@ impl NyaTermApp {
             .flex_none()
             .flex()
             .items_center()
-            .bg(self.shell_surface_color(palette.surface))
+            .bg(self.shell_surface_color(if modern && !integrated_tabs {
+                palette.modern_tab_strip_surface()
+            } else {
+                palette.surface
+            }))
             .child(tab_strip_viewport)
             .child(session_actions)
             .into_any_element()

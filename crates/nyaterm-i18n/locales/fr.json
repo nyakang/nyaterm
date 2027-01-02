@@ -5432,6 +5432,7 @@
       "toggleWorkspaceFocus": "Basculer la concentration du travail",
       "layoutStandard": "Utiliser la disposition standard",
       "layoutCompact": "Utiliser la disposition compacte",
+      "layoutModern": "Utiliser la disposition moderne",
       "openLayoutMenu": "Ouvrir le menu de disposition",
       "focusCommandNotes": "Focus sur les notes de commande",
       "toggleCommandNotesPanel": "Ouvrir le panneau des notes de commande"
@@ -7157,6 +7158,8 @@
     "standardDesc": "Un espace complet pour utiliser plusieurs outils ensemble.",
     "compact": "Compact",
     "compactDesc": "Conservez les outils habituels avec des commandes moins espacées.",
+    "modern": "Moderne",
+    "modernDesc": "Surfaces encadrées et hiérarchie visuelle plus douce autour de la session active.",
     "focus": "Concentration",
     "focusDesc": "Masquez temporairement les panneaux auxiliaires et conservez votre travail.",
     "focusHint": "Les modes s’appliquent aussitôt ; les options personnalisées après application.",

@@ -48,7 +48,9 @@ macro_rules! layout_choice {
 }
 
 layout_choice!(StatsViewMode, Overview, { Overview => "overview", Trend => "trend" });
-layout_choice!(BaseLayoutMode, Standard, { Standard => "standard", Compact => "compact" });
+layout_choice!(BaseLayoutMode, Standard, {
+    Standard => "standard", Compact => "compact", Modern => "modern"
+});
 layout_choice!(LayoutTitleBar, Auto, {
     Auto => "auto", Separate => "separate", Integrated => "integrated"
 });
@@ -63,6 +65,7 @@ impl BaseLayoutMode {
     pub fn effective(&self) -> Self {
         match self {
             Self::Compact => Self::Compact,
+            Self::Modern => Self::Modern,
             Self::Standard | Self::Unknown(_) => Self::Standard,
         }
     }
@@ -271,6 +274,7 @@ pub struct WorkspaceLayoutProfiles {
     pub active_mode: BaseLayoutMode,
     pub standard: WorkspaceLayoutProfile,
     pub compact: WorkspaceLayoutProfile,
+    pub modern: WorkspaceLayoutProfile,
     pub extra: BTreeMap<String, Value>,
     future: Option<Value>,
 }
@@ -284,6 +288,8 @@ struct LayoutProfilesDocument {
     standard: WorkspaceLayoutProfile,
     #[serde(default)]
     compact: WorkspaceLayoutProfile,
+    #[serde(default)]
+    modern: Option<WorkspaceLayoutProfile>,
     #[serde(flatten)]
     extra: BTreeMap<String, Value>,
 }
@@ -301,11 +307,13 @@ impl WorkspaceLayoutProfiles {
         compact.panels.panel_open_mode = "docked".into();
         compact.panels.bottom_panel_mode = "hidden".into();
         compact.panels.quick_commands_visible = Some(false);
+        let modern = standard.clone();
         Self {
             version: 1,
             active_mode: BaseLayoutMode::Standard,
             standard,
             compact,
+            modern,
             extra: BTreeMap::new(),
             future: None,
         }
@@ -326,6 +334,7 @@ impl WorkspaceLayoutProfiles {
     pub fn profile(&self, mode: &BaseLayoutMode) -> &WorkspaceLayoutProfile {
         match mode {
             BaseLayoutMode::Compact => &self.compact,
+            BaseLayoutMode::Modern => &self.modern,
             BaseLayoutMode::Standard | BaseLayoutMode::Unknown(_) => &self.standard,
         }
     }
@@ -333,6 +342,7 @@ impl WorkspaceLayoutProfiles {
     pub fn profile_mut(&mut self, mode: &BaseLayoutMode) -> &mut WorkspaceLayoutProfile {
         match mode {
             BaseLayoutMode::Compact => &mut self.compact,
+            BaseLayoutMode::Modern => &mut self.modern,
             BaseLayoutMode::Standard | BaseLayoutMode::Unknown(_) => &mut self.standard,
         }
     }
@@ -346,6 +356,7 @@ impl WorkspaceLayoutProfiles {
         merge_extra(&mut self.extra, &previous.extra);
         self.standard.preserve_unknown_from(&previous.standard);
         self.compact.preserve_unknown_from(&previous.compact);
+        self.modern.preserve_unknown_from(&previous.modern);
     }
 }
 
@@ -359,6 +370,7 @@ impl Serialize for WorkspaceLayoutProfiles {
             active_mode: self.active_mode.clone(),
             standard: self.standard.clone(),
             compact: self.compact.clone(),
+            modern: Some(self.modern.clone()),
             extra: self.extra.clone(),
         }
         .serialize(serializer)
@@ -371,11 +383,17 @@ impl<'de> Deserialize<'de> for WorkspaceLayoutProfiles {
         if raw.get("version").and_then(Value::as_u64) == Some(1)
             && let Ok(document) = serde_json::from_value::<LayoutProfilesDocument>(raw.clone())
         {
+            let modern = document.modern.unwrap_or_else(|| {
+                let mut profile = document.standard.clone();
+                profile.overrides = WorkspaceLayoutOverrides::default();
+                profile
+            });
             return Ok(Self {
                 version: document.version,
                 active_mode: document.active_mode,
                 standard: document.standard,
                 compact: document.compact,
+                modern,
                 extra: document.extra,
                 future: None,
             });

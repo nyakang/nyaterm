@@ -128,6 +128,13 @@ impl NyaTermApp {
         )
         .absolute()
         .inset_0();
+        let palette = self.theme_palette();
+        let modern = self.workspace_modern_chrome();
+        let is_active_group = self.current_terminal_group().as_deref() == Some(id.as_str());
+        let is_multi_leaf = self
+            .shell
+            .terminal_window_tree()
+            .is_some_and(|tree| tree.leaf_ids().len() > 1);
         div()
             .relative()
             .child(measurement)
@@ -138,6 +145,18 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .overflow_hidden()
+            .when(modern, |this| {
+                let radius = if is_multi_leaf { 6. } else { 8. };
+                let border = if is_multi_leaf && is_active_group {
+                    palette.modern_focus_border_rgba()
+                } else {
+                    palette.card_border_rgba()
+                };
+                this.rounded(px(radius))
+                    .border_1()
+                    .border_color(rgba(border))
+                    .bg(self.shell_transparent_color(palette.bg))
+            })
             .when(!self.workspace_title_tabs_integrated(), |this| {
                 this.child(strip)
             })

@@ -26,14 +26,24 @@ impl NyaTermApp {
             width = width.min((self.shell.viewport_size().0 - 80.).max(120.));
         }
         let palette = self.theme_palette();
+        let modern = self.workspace_modern_chrome();
         div()
             .w(px(width))
             .flex_none()
             .flex()
             .flex_col()
-            .when(draw_shared_edge, |this| this.border_r_1())
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.surface))
+            .when(modern, |this| {
+                this.rounded(px(8.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(gpui::rgba(palette.card_border_rgba()))
+                    .bg(self.shell_surface_color(palette.modern_island_surface()))
+            })
+            .when(!modern, |this| {
+                this.when(draw_shared_edge, |this| this.border_r_1())
+                    .border_color(rgb(palette.border))
+                    .bg(self.shell_surface_color(palette.surface))
+            })
             .child(self.side_panel_stack(PanelSide::Left, window, cx))
     }
 

@@ -68,7 +68,6 @@ impl NyaTermApp {
             .id(SharedString::from("settings-tab"))
             .debug_selector(|| "settings-tab".into())
             .group(tab_group.clone())
-            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -77,18 +76,14 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_2()
-            .relative()
-            .border_r_1()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(
-                !selected && !self.workspace_title_tabs_integrated(),
-                |this| this.border_b_1(),
+            .relative();
+        let tab = self
+            .style_workspace_strip_tab(
+                tab,
+                selected,
+                self.shell_surface_color(palette.bg),
+                rgba(0x00000000),
             )
-            .bg(if selected {
-                self.shell_surface_color(palette.bg)
-            } else {
-                rgba(0x00000000)
-            })
             .cursor_default()
             .when(is_drag_source, |this| {
                 this.opacity(if has_local_preview { 0. } else { 0.55 })

@@ -143,3 +143,29 @@ fn standard_and_compact_profiles_are_independent_and_no_focus_state_is_serialize
     assert!(encoded["standard"].get("current_page").is_none());
     assert!(encoded["standard"].get("sessions").is_none());
 }
+
+#[test]
+fn modern_profile_persists_independently_and_upgrades_v1_documents_without_modern() {
+    let mut profiles = WorkspaceLayoutProfiles::default();
+    profiles.standard.panels.left_panel_width = 340;
+    profiles.standard.overrides.title_bar = LayoutTitleBar::Integrated;
+    profiles.modern.panels.left_panel_width = 412;
+    profiles.active_mode = BaseLayoutMode::Modern;
+
+    let encoded = serde_json::to_value(&profiles).unwrap();
+    assert_eq!(encoded["active_mode"], json!("modern"));
+    let decoded: WorkspaceLayoutProfiles = serde_json::from_value(encoded.clone()).unwrap();
+    assert_eq!(decoded.effective_mode(), BaseLayoutMode::Modern);
+    assert_eq!(decoded.standard.panels.left_panel_width, 340);
+    assert_eq!(decoded.modern.panels.left_panel_width, 412);
+
+    // Existing v1 JSON saved before Modern existed derives modern from standard
+    // while keeping modern overrides at Auto.
+    let mut legacy_v1 = encoded;
+    legacy_v1.as_object_mut().unwrap().remove("modern");
+    legacy_v1["active_mode"] = json!("standard");
+    let upgraded: WorkspaceLayoutProfiles = serde_json::from_value(legacy_v1).unwrap();
+    assert!(upgraded.is_supported());
+    assert_eq!(upgraded.modern.panels.left_panel_width, 340);
+    assert_eq!(upgraded.modern.overrides.title_bar, LayoutTitleBar::Auto);
+}

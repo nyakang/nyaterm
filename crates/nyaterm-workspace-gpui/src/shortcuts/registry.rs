@@ -45,6 +45,7 @@ pub enum ShortcutId {
     ToggleWorkspaceFocus,
     SetStandardLayout,
     SetCompactLayout,
+    SetModernLayout,
     OpenLayoutMenu,
     ToggleNativeFullscreen,
     ToggleRdpFullscreen,
@@ -104,6 +105,7 @@ impl ShortcutId {
             Self::ToggleWorkspaceFocus => "view.toggleWorkspaceFocus",
             Self::SetStandardLayout => "view.layoutStandard",
             Self::SetCompactLayout => "view.layoutCompact",
+            Self::SetModernLayout => "view.layoutModern",
             Self::OpenLayoutMenu => "view.openLayoutMenu",
             Self::ToggleNativeFullscreen => "view.toggleNativeFullscreen",
             Self::ToggleRdpFullscreen => "view.toggleRdpFullscreen",
@@ -302,7 +304,7 @@ macro_rules! shortcut {
     };
 }
 
-pub const SHORTCUT_REGISTRY: [ShortcutDefinition; 54] = [
+pub const SHORTCUT_REGISTRY: [ShortcutDefinition; 55] = [
     shortcut!(
         TerminalCopy,
         Terminal,
@@ -709,6 +711,17 @@ pub const SHORTCUT_REGISTRY: [ShortcutDefinition; 54] = [
         "",
         Supported,
         "Selects the compact workspace layout for the current window."
+    ),
+    shortcut!(
+        SetModernLayout,
+        View,
+        "settings.shortcutLabels.layoutModern",
+        Workspace,
+        ShortcutKind::Direct,
+        "",
+        "",
+        Supported,
+        "Selects the modern framed workspace layout for the current window."
     ),
     shortcut!(
         OpenLayoutMenu,

@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 #[test]
 fn registry_is_complete_unique_and_has_valid_platform_defaults() {
-    assert_eq!(SHORTCUT_REGISTRY.len(), 54);
+    assert_eq!(SHORTCUT_REGISTRY.len(), 55);
     let mut ids = HashSet::new();
     for definition in SHORTCUT_REGISTRY {
         assert!(ids.insert(definition.id));
@@ -32,6 +32,7 @@ fn registry_is_complete_unique_and_has_valid_platform_defaults() {
                     | ShortcutId::PreviousTerminalGroup
                     | ShortcutId::SetStandardLayout
                     | ShortcutId::SetCompactLayout
+                    | ShortcutId::SetModernLayout
                     | ShortcutId::OpenAssets
                     | ShortcutId::OpenMonitoring
                     | ShortcutId::OpenLayoutMenu
@@ -1109,6 +1110,7 @@ fn workspace_focus_binding_is_configurable_and_does_not_run_in_modal_or_locked_c
             "ctrl+alt+f9".to_string(),
         ),
         ("view.layoutCompact".to_string(), "ctrl+alt+f8".to_string()),
+        ("view.layoutModern".to_string(), "ctrl+alt+f10".to_string()),
         ("view.openAssets".to_string(), "ctrl+alt+f5".to_string()),
         ("view.openMonitoring".to_string(), "ctrl+alt+f6".to_string()),
         ("view.openLayoutMenu".to_string(), "ctrl+alt+f7".to_string()),
@@ -1119,6 +1121,7 @@ fn workspace_focus_binding_is_configurable_and_does_not_run_in_modal_or_locked_c
     for (key, id) in [
         ("ctrl-alt-f9", ShortcutId::ToggleWorkspaceFocus),
         ("ctrl-alt-f8", ShortcutId::SetCompactLayout),
+        ("ctrl-alt-f10", ShortcutId::SetModernLayout),
         ("ctrl-alt-f5", ShortcutId::OpenAssets),
         ("ctrl-alt-f6", ShortcutId::OpenMonitoring),
         ("ctrl-alt-f7", ShortcutId::OpenLayoutMenu),
@@ -1162,6 +1165,7 @@ fn workspace_layout_bindings_report_conflicts_with_existing_workspace_actions() 
         ShortcutId::ToggleWorkspaceFocus,
         ShortcutId::SetStandardLayout,
         ShortcutId::SetCompactLayout,
+        ShortcutId::SetModernLayout,
         ShortcutId::OpenAssets,
         ShortcutId::OpenMonitoring,
         ShortcutId::OpenLayoutMenu,

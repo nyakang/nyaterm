@@ -94,6 +94,21 @@ fn base_profiles_remember_independent_panels_and_focus_never_persists_temporary_
         assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Compact);
         assert_eq!(app.shell.left_panel_width(), 220.);
         assert_eq!(app.session.active_id(), Some("local"));
+
+        app.set_workspace_layout_mode(BaseLayoutMode::Modern, cx);
+        assert!(app.workspace_modern_chrome());
+        assert!(!app.workspace_title_tabs_integrated());
+        app.shell.panels.left_width = 285.;
+        app.set_workspace_layout_mode(BaseLayoutMode::Standard, cx);
+        assert!(!app.workspace_modern_chrome());
+        assert_eq!(app.shell.left_panel_width(), 310.);
+        app.set_workspace_layout_mode(BaseLayoutMode::Modern, cx);
+        assert_eq!(app.shell.left_panel_width(), 285.);
+        app.toggle_workspace_focus(cx);
+        assert!(!app.workspace_modern_chrome());
+        app.toggle_workspace_focus(cx);
+        assert!(app.workspace_modern_chrome());
+        assert_eq!(app.shell.left_panel_width(), 285.);
     });
 }
 

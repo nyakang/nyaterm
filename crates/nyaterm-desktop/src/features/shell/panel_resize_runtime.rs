@@ -6,7 +6,10 @@ use gpui::{
 
 use crate::features::{
     NyaTermApp, settings::UiLayoutSettingsUpdate, shell::state::RESIZE_HANDLE_HOVER_DELAY,
-    view_widgets::horizontal_resize_handle_visual, view_widgets::vertical_resize_handle_visual,
+    view_widgets::horizontal_island_resize_handle_visual,
+    view_widgets::horizontal_resize_handle_visual,
+    view_widgets::vertical_island_resize_handle_visual,
+    view_widgets::vertical_resize_handle_visual,
 };
 use crate::models::{BottomPanelMode, PanelResizeSide};
 
@@ -219,27 +222,31 @@ impl NyaTermApp {
         ));
         let hover_id = id.clone();
         let drag_id = id.clone();
+        let dragging = self
+            .shell
+            .panels
+            .resize
+            .is_some_and(|resize| resize.side == side);
+        let highlighted = self.shell.resize_handle_is_highlighted(&id);
+        let visual = if self.workspace_modern_chrome() {
+            vertical_island_resize_handle_visual(palette, 6., dragging, highlighted)
+        } else {
+            vertical_resize_handle_visual(palette, dragging, highlighted)
+        };
         deferred(
-            vertical_resize_handle_visual(
-                palette,
-                self.shell
-                    .panels
-                    .resize
-                    .is_some_and(|resize| resize.side == side),
-                self.shell.resize_handle_is_highlighted(&id),
-            )
-            .id(id.clone())
-            .cursor_col_resize()
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                this.update_resize_handle_hover(hover_id.clone(), *hovered, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.activate_resize_handle_immediately(drag_id.clone(), cx);
-                    this.start_panel_resize(side, event, cx);
-                }),
-            ),
+            visual
+                .id(id.clone())
+                .cursor_col_resize()
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.update_resize_handle_hover(hover_id.clone(), *hovered, cx);
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.activate_resize_handle_immediately(drag_id.clone(), cx);
+                        this.start_panel_resize(side, event, cx);
+                    }),
+                ),
         )
     }
 }
@@ -378,29 +385,32 @@ impl NyaTermApp {
         let id = SharedString::from("bottom-panel-resize");
         let hover_id = id.clone();
         let drag_id = id.clone();
+        let dragging = self.shell.bottom_panel.resize.is_some();
+        let highlighted = self.shell.resize_handle_is_highlighted(&id);
+        let visual = if self.workspace_modern_chrome() {
+            horizontal_island_resize_handle_visual(palette, 6., dragging, highlighted)
+        } else {
+            horizontal_resize_handle_visual(palette, dragging, highlighted)
+        };
         deferred(
-            horizontal_resize_handle_visual(
-                palette,
-                self.shell.bottom_panel.resize.is_some(),
-                self.shell.resize_handle_is_highlighted(&id),
-            )
-            .id(id.clone())
-            .debug_selector(|| "bottom-panel-resize".into())
-            .cursor_row_resize()
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                this.update_resize_handle_hover(hover_id.clone(), *hovered, cx);
-            }))
-            .when(
-                self.shell.bottom_panel.mode == BottomPanelMode::Hidden,
-                |this| this.h_0().mt_0().mb_0(),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.activate_resize_handle_immediately(drag_id.clone(), cx);
-                    this.start_bottom_panel_resize(event, cx);
-                }),
-            ),
+            visual
+                .id(id.clone())
+                .debug_selector(|| "bottom-panel-resize".into())
+                .cursor_row_resize()
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.update_resize_handle_hover(hover_id.clone(), *hovered, cx);
+                }))
+                .when(
+                    self.shell.bottom_panel.mode == BottomPanelMode::Hidden,
+                    |this| this.h_0().mt_0().mb_0(),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.activate_resize_handle_immediately(drag_id.clone(), cx);
+                        this.start_bottom_panel_resize(event, cx);
+                    }),
+                ),
         )
     }
 }

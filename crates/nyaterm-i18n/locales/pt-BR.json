@@ -5432,6 +5432,7 @@
       "toggleWorkspaceFocus": "Alternar o foco do espaço de trabalho",
       "layoutStandard": "Usar layout padrão",
       "layoutCompact": "Usar layout compacto",
+      "layoutModern": "Usar layout moderno",
       "openLayoutMenu": "Abrir o menu de layout do espaço de trabalho",
       "focusCommandNotes": "Focar nas notas de comando",
       "toggleCommandNotesPanel": "Abrir o painel de notas de comando"
@@ -7157,6 +7158,8 @@
     "standardDesc": "Um espaço completo para usar várias ferramentas juntas.",
     "compact": "Compacto",
     "compactDesc": "Mantenha as ferramentas habituais com menos espaço entre os controles.",
+    "modern": "Moderno",
+    "modernDesc": "Áreas emolduradas com superfícies suaves e hierarquia visual clara.",
     "focus": "Foco",
     "focusDesc": "Oculte temporariamente os painéis auxiliares e mantenha seu trabalho.",
     "focusHint": "Modos aplicam na hora; opções personalizadas ao aplicar.",

@@ -2368,6 +2368,7 @@ fn workspace_layout_cards_switch_immediately_and_paint_one_selection_in_both_the
     let ids = [
         "workspace-layout-standard",
         "workspace-layout-compact",
+        "workspace-layout-modern",
         "workspace-layout-focus",
     ];
     for theme in ["github-dark", "github-light"] {
@@ -2382,18 +2383,18 @@ fn workspace_layout_cards_switch_immediately_and_paint_one_selection_in_both_the
                 cx.notify();
             });
             draw(vcx);
-            for selected in [0, 1, 2, 2, 0] {
+            for selected in [0, 1, 2, 3, 3, 0] {
                 let before = ids.map(|id| vcx.debug_bounds(id).expect("layout card"));
                 vcx.simulate_click(before[selected].center(), Modifiers::default());
                 draw(vcx);
                 let palette = app.read_with(vcx, |app, _| {
-                    assert_eq!(app.workspace_focus_active(), selected == 2);
+                    assert_eq!(app.workspace_focus_active(), selected == 3);
                     assert_eq!(
                         app.workspace_layout_mode(),
-                        if selected == 0 {
-                            BaseLayoutMode::Standard
-                        } else {
-                            BaseLayoutMode::Compact
+                        match selected {
+                            0 => BaseLayoutMode::Standard,
+                            1 => BaseLayoutMode::Compact,
+                            _ => BaseLayoutMode::Modern,
                         }
                     );
                     app.theme_palette()

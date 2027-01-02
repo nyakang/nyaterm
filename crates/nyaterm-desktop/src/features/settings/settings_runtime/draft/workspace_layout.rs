@@ -18,6 +18,9 @@ impl NyaTermApp {
             compact: WorkspaceLayoutPreferenceDraft::from_profile(
                 self.workspace_layout_profile(BaseLayoutMode::Compact),
             ),
+            modern: WorkspaceLayoutPreferenceDraft::from_profile(
+                self.workspace_layout_profile(BaseLayoutMode::Modern),
+            ),
         }
     }
 
@@ -99,6 +102,7 @@ impl NyaTermApp {
         for (mode, before, next) in [
             (BaseLayoutMode::Standard, &live.standard, &merged.standard),
             (BaseLayoutMode::Compact, &live.compact, &merged.compact),
+            (BaseLayoutMode::Modern, &live.modern, &merged.modern),
         ] {
             if before != next {
                 self.update_workspace_layout_profile_preferences(

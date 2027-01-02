@@ -600,6 +600,7 @@ impl NyaTermApp {
         let output = {
             let compact_layout = !cfg!(target_os = "macos");
             let focus = self.workspace_focus_active();
+            let modern = self.workspace_modern_chrome();
             let left_rail_width = self.workspace_activity_bar_width(ActivitySide::Left);
             let right_rail_width = self.workspace_activity_bar_width(ActivitySide::Right);
             let has_left_activity_items = self.activity_side_has_items(ActivitySide::Left);
@@ -639,7 +640,16 @@ impl NyaTermApp {
                 .min_h_0()
                 .relative()
                 .overflow_hidden()
-                .bg(self.shell_transparent_color(palette.bg))
+                .bg(if modern {
+                    self.shell_surface_color(palette.surface)
+                } else {
+                    self.shell_transparent_color(palette.bg)
+                })
+                .when(modern, |this| {
+                    this.pb(px(6.))
+                        .when(!has_left_activity_items, |this| this.pl(px(6.)))
+                        .when(!has_right_activity_items, |this| this.pr(px(6.)))
+                })
                 .when(has_left_activity_items && !focus, |this| {
                     this.child(self.activity_bar(ActivitySide::Left, cx))
                 })
@@ -753,14 +763,26 @@ impl NyaTermApp {
                     .occlude()
                     .debug_selector(|| "floating-left-panel".into())
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(left_rail_width))
+                    .when(modern, |this| {
+                        this.top(px(6.))
+                            .bottom(px(6.))
+                            .left(px(left_rail_width + 6.))
+                            .rounded(px(10.))
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(rgba(palette.card_border_rgba()))
+                            .bg(self.shell_surface_color(palette.modern_island_surface()))
+                    })
+                    .when(!modern, |this| {
+                        this.top_0()
+                            .bottom_0()
+                            .left(px(left_rail_width))
+                            .border_r_1()
+                            .border_color(rgb(palette.border))
+                            .bg(self.shell_surface_color(palette.surface))
+                    })
                     .w(px(width))
                     .flex()
-                    .border_r_1()
-                    .border_color(rgb(palette.border))
-                    .bg(self.shell_surface_color(palette.surface))
                     .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(div().flex_1().min_w_0().child(self.floating_side_panel(
@@ -783,14 +805,26 @@ impl NyaTermApp {
                     .occlude()
                     .debug_selector(|| "floating-right-panel".into())
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right(px(right_rail_width))
+                    .when(modern, |this| {
+                        this.top(px(6.))
+                            .bottom(px(6.))
+                            .right(px(right_rail_width + 6.))
+                            .rounded(px(10.))
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(rgba(palette.card_border_rgba()))
+                            .bg(self.shell_surface_color(palette.modern_island_surface()))
+                    })
+                    .when(!modern, |this| {
+                        this.top_0()
+                            .bottom_0()
+                            .right(px(right_rail_width))
+                            .border_l_1()
+                            .border_color(rgb(palette.border))
+                            .bg(self.shell_surface_color(palette.surface))
+                    })
                     .w(px(width))
                     .flex()
-                    .border_l_1()
-                    .border_color(rgb(palette.border))
-                    .bg(self.shell_surface_color(palette.surface))
                     .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.panel_resize_handle(PanelResizeSide::Right, cx))

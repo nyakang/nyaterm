@@ -5432,6 +5432,7 @@
       "toggleWorkspaceFocus": "ワークスペースの集中モードを切り替え",
       "layoutStandard": "標準レイアウトを使用",
       "layoutCompact": "コンパクトレイアウトを使用",
+      "layoutModern": "モダンレイアウトを使用",
       "openLayoutMenu": "ワークスペースのレイアウトメニューを開く",
       "focusCommandNotes": "コマンドメモにフォーカス",
       "toggleCommandNotesPanel": "コマンドメモパネルを開く"
@@ -7157,6 +7158,8 @@
     "standardDesc": "複数のツールを併用できるワークスペース。",
     "compact": "コンパクト",
     "compactDesc": "よく使うツールを保ち、操作部の間隔を縮めます。",
+    "modern": "モダン",
+    "modernDesc": "角丸のワークスペースと柔らかな階層で現在の作業を際立たせます。",
     "focus": "集中",
     "focusDesc": "補助パネルを一時的に隠し、現在の作業を維持します。",
     "focusHint": "レイアウト切替は即時反映、カスタム設定は適用後に反映。",

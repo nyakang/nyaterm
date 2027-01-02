@@ -413,6 +413,7 @@ pub struct SessionTab {
     pub indicator: TabIndicator,
     pub hover_card: SessionTabHoverCard,
     pub suspended: bool,
+    pub modern: bool,
     pub icon: gpui::AnyElement,
     pub sync: Option<gpui::AnyElement>,
 }
@@ -435,18 +436,21 @@ impl SessionTab {
             indicator,
             hover_card,
             suspended,
+            modern,
             icon,
             sync,
         } = self;
         let tab_group_name = SharedString::from(format!("session-tab-group-{session_id}"));
         let hover_card_id = format!("session-tab-hover-card-{session_id}");
+        let float_close = modern && !is_active && !is_locked;
         tab.when(custom, move |this| {
             this.child(
                 div()
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
+                    .when(modern, |this| {
+                        this.top(px(5.)).bottom(px(5.)).left(px(2.)).rounded_full()
+                    })
+                    .when(!modern, |this| this.top_0().bottom_0().left_0())
                     .w(px(3.))
                     .bg(accent),
             )
@@ -458,8 +462,10 @@ impl SessionTab {
                     .debug_selector(|| format!("session-tab-active-{session_id}"))
                     .absolute()
                     .top_0()
-                    .left_0()
-                    .right_0()
+                    .when(modern, |this| {
+                        this.left(px(8.)).right(px(8.)).rounded_full()
+                    })
+                    .when(!modern, |this| this.left_0().right_0())
                     .h(px(2.))
                     .bg(accent),
             )
@@ -552,7 +558,14 @@ impl SessionTab {
                 .rounded_sm()
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
-                .when(!is_active && !is_locked, |this| {
+                .when(float_close, |this| {
+                    this.absolute()
+                        .right(px(6.))
+                        .bg(rgb(palette.hover))
+                        .opacity(0.)
+                        .group_hover(tab_group_name.clone(), |style| style.opacity(1.))
+                })
+                .when(!float_close && !is_active && !is_locked, |this| {
                     this.opacity(0.)
                         .group_hover(tab_group_name.clone(), |style| style.opacity(1.))
                 })
