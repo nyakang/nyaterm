@@ -611,9 +611,8 @@ def create_windows_msi(
          "-pdbtype", "none", "-o", str(output), str(source)])
 
 
-def create_macos_packages(
-    binary: Path, info: TargetInfo, version: str, artifact_version: str
-) -> None:
+def create_macos_bundle(binary: Path, info: TargetInfo, version: str) -> Path:
+    """Stage the shared macOS layout before platform-specific signing/packaging."""
     identity = release_identity(version)
     bundle = WORK_DIR / identity.macos_bundle_name
     macos_dir = bundle / "Contents" / "MacOS"
@@ -623,7 +622,7 @@ def create_macos_packages(
     app_binary = macos_dir / macos_bundle.LAYOUT["executable"]
     shutil.copy2(binary, app_binary)
     make_executable(app_binary)
-    helper_binaries = copy_helpers(macos_dir, info.target)
+    copy_helpers(macos_dir, info.target)
     # The macOS artwork includes the transparent margins used in Dock and Launchpad.
     shutil.copy2(RESOURCE_DIR / "icons-macos" / "icon.icns", resources_dir / "icon.icns")
     copy_release_documents(resources_dir, version)
@@ -653,6 +652,15 @@ def create_macos_packages(
     }
     with (bundle / "Contents" / "Info.plist").open("wb") as handle:
         plistlib.dump(plist, handle, sort_keys=True)
+    return bundle
+
+
+def create_macos_packages(
+    binary: Path, info: TargetInfo, version: str, artifact_version: str
+) -> None:
+    identity = release_identity(version)
+    bundle = create_macos_bundle(binary, info, version)
+    helper_binaries = [bundle / "Contents" / "MacOS" / name for name in helper_bins(info.target)]
 
     codesign = require_tool("codesign")
     # Sign inside out. A bundle-only signature seals extra Mach-O files in

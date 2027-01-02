@@ -1,0 +1,139 @@
+name: macOS packages on Linux (experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: macOS architectures to build
+        type: choice
+        default: both
+        options:
+          - both
+          - arm64
+          - x64
+  push:
+    paths:
+      - .github/workflows/macos-linux.yml
+      - scripts/release/package_macos_cross.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-linux-${{ github.ref }}-${{ inputs.architecture || 'both' }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  MACOSX_DEPLOYMENT_TARGET: '12.0'
+  NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
+
+jobs:
+  package:
+    name: macOS ${{ matrix.arch }} from Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.architecture == 'arm64' && '["arm64"]' || inputs.architecture == 'x64' && '["x64"]' || '["arm64","x64"]') }}
+    env:
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install host build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld llvm libclang-dev cmake ninja-build pkg-config
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: ${{ env.TARGET }}
+          cache-key: macos-linux-v1-${{ matrix.arch }}
+          cache-on-failure: 'true'
+          save-cache: always
+      - name: Set up macOS cross-compilation
+        id: cross
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          accept-apple-sdk-license: 'true'
+          deployment-target: '12.0'
+      - name: Test shared bundle and cross-package contracts
+        run: python -m unittest scripts.tests.test_package_macos_cross scripts.tests.test_package_native
+      - name: Build and stage NyaTerm with MCP
+        id: stage
+        env:
+          CMAKE_TOOLCHAIN_FILE: ${{ matrix.arch == 'arm64' && steps.cross.outputs.cmake-toolchain-arm64 || steps.cross.outputs.cmake-toolchain-x64 }}
+          LIBGSSAPI_IMPL: apple
+        run: |
+          # setup-rust's Linux linker flag would override the Darwin linker wrapper.
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          # The pinned gpui-kit already enables runtime_shaders: GPUI stitches
+          # Metal source here and compiles it on the user's Mac at runtime.
+          python scripts/release/package_macos_cross.py stage --target "$TARGET"
+      - name: Sign and package on Linux
+        id: package
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/package@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          app-name: ${{ steps.stage.outputs.app-name }}
+          bundle-id: ${{ steps.stage.outputs.bundle-id }}
+          version: ${{ steps.stage.outputs.version }}
+          min-macos-version: '12.0'
+          app-bundle: ${{ steps.stage.outputs.bundle }}
+          out-dir: ${{ runner.temp }}/nyaterm-macos-packages
+          strip-symbols: 'false'
+          archive-format: tar.gz
+          build-dmg: 'true'
+          codesign-identity: adhoc
+          notarize: 'false'
+      - name: Verify application architecture, signature and linkage
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/verify@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          path: ${{ steps.package.outputs.app-path }}/Contents/MacOS/NyaTerm
+          arches: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
+          require-signed: 'true'
+          check-linkage: 'true'
+      - name: Verify MCP architecture, signature and linkage
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/verify@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          path: ${{ steps.package.outputs.app-path }}/Contents/MacOS/nyaterm-mcp
+          arches: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
+          require-signed: 'true'
+          check-linkage: 'true'
+      - name: Collect canonical packages
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive-paths }}
+          DMG: ${{ steps.package.outputs.dmg-paths }}
+        run: |
+          python scripts/release/package_macos_cross.py collect --target "$TARGET" --archive "$ARCHIVE" --dmg "$DMG"
+      - name: Validate the packaged archive with the updater
+        env:
+          VERSION: ${{ steps.stage.outputs.version }}
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          export NYATERM_TEST_MACOS_ARCHIVE="$PWD/dist/NyaTerm_${VERSION}_macos_${PACKAGE_ARCH}.app.tar.gz"
+          cargo test -p nyaterm-updater --lib --locked macos_release_archive_validation -- --ignored
+      - name: Record build limitations
+        env:
+          VERSION: ${{ steps.stage.outputs.version }}
+        run: |
+          {
+            echo "### macOS $TARGET — $VERSION"
+            echo "Source: $GITHUB_SHA"
+            echo 'Built and ad-hoc signed on Linux. No notarization or macOS GUI/runtime validation.'
+            echo 'Artifacts are experimental and are not published to release or updater channels.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NyaTerm-macos-${{ matrix.arch }}-linux-cross
+          path: |
+            dist/*.dmg
+            dist/*.app.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
