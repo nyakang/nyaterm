@@ -227,35 +227,6 @@ target, and perform a Rosetta smoke test on the packaged bundle. Set
 `macos_x64_runner=intel` for an Intel-runner recovery. The native package
 workflow also accepts `cargo_timings` for an optional Cargo timing artifact.
 
-### Experimental macOS packages built on Linux
-
-The independent `macOS packages on Linux (experimental)` workflow
-(`.github/workflows/macos-linux.yml`) builds `aarch64-apple-darwin` and
-`x86_64-apple-darwin` on Ubuntu 24.04. It runs when its workflow or cross-package
-adapter changes, or manually with `architecture=both`, `arm64`, or `x64`.
-
-It uses a revision-pinned `owngoal-dev/xcodebuild-linux-action-arm64` toolchain
-and Apple's SDK. The pinned gpui-kit already enables GPUI's `runtime_shaders`:
-the build embeds stitched Metal source, which compiles on the user's Mac at
-runtime. No Apple Metal compiler or precompiled shader download is needed on
-Linux. The deployment target remains macOS 12.0. Linux host linker flags are
-removed for the cross-build so the Darwin linker wrapper handles native
-dependencies.
-
-`package_macos_cross.py` builds the application and MCP and stages the same
-stable/preview bundle, icon, URL/document associations and license resources as
-the native packager. The external packaging action signs the bundle ad hoc and
-produces DMG and tar.gz packages on Linux. The workflow checks both executables'
-architectures, signature structures and direct linkage, validates the archive
-with NyaTerm's package checker and Rust updater, and uploads
-`NyaTerm-macos-<arch>-linux-cross` artifacts with canonical filenames and
-`SHA256SUMS` for 14 days.
-
-These packages have no notarization or macOS GUI/runtime verification. The
-workflow does not publish releases, update manifests, or distribution channels;
-the existing native macOS release jobs and Rosetta validation remain the release
-path.
-
 `source_ref` is resolved once to a full SHA. Reusing `source_run_id` requires a
 completed run of this repository's Release workflow and complete v2
 source/version/target/variant/compiler/lockfile/build-configuration records and
@@ -286,6 +257,35 @@ Release notes use `scripts/release/notes/<version>.md` when present, otherwise a
 local Git history summary. The 2.0.0 notes include the required manual portable
 and MSI migration instructions. Check in version-specific notes before the
 candidate is frozen.
+
+## Experimental macOS packages built on Linux
+
+The independent `macOS packages on Linux (experimental)` workflow
+(`.github/workflows/macos-linux.yml`) builds `aarch64-apple-darwin` and
+`x86_64-apple-darwin` on Ubuntu 24.04. It runs when its workflow or cross-package
+adapter changes, or manually with `architecture=both`, `arm64`, or `x64`.
+
+It uses a revision-pinned `owngoal-dev/xcodebuild-linux-action-arm64` toolchain
+and Apple's SDK. The pinned gpui-kit already enables GPUI's `runtime_shaders`:
+the build embeds stitched Metal source, which compiles on the user's Mac at
+runtime. No Apple Metal compiler or precompiled shader download is needed on
+Linux. The deployment target remains macOS 12.0. Linux host linker flags are
+removed for the cross-build so the Darwin linker wrapper handles native
+dependencies.
+
+`package_macos_cross.py` builds the application and MCP and stages the same
+stable/preview bundle, icon, URL/document associations and license resources as
+the native packager. The external packaging action signs the bundle ad hoc and
+produces DMG and tar.gz packages on Linux. The workflow checks both executables'
+architectures, signature structures and direct linkage, validates the archive
+with NyaTerm's package checker and Rust updater, and uploads
+`NyaTerm-macos-<arch>-linux-cross` artifacts with canonical filenames and
+`SHA256SUMS` for 14 days.
+
+These packages have no notarization or macOS GUI/runtime verification. The
+workflow does not publish releases, update manifests, or distribution channels;
+the existing native macOS release jobs and Rosetta validation remain the release
+path.
 
 ## macOS update recovery after native component separation
 
