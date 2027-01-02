@@ -327,6 +327,7 @@ pub struct TerminalFrameSnapshotEvent {
     pub offset: usize,
     pub snapshot: Arc<TerminalSnapshot>,
     pub action_links: Option<TerminalFrameActionLinks>,
+    pub protocol_state: Option<TerminalProtocolState>,
     pub revision: u64,
     pub purpose: TerminalFrameSnapshotPurpose,
     pub snapshot_duration: Duration,

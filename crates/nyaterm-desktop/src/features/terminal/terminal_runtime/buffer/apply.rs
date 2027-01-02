@@ -765,6 +765,9 @@ impl NyaTermApp {
                 frame.action_links,
                 frame.revision,
             );
+            if let Some(protocol_state) = frame.protocol_state {
+                view.protocol_state = protocol_state;
+            }
         } else {
             if !view
                 .history_state()

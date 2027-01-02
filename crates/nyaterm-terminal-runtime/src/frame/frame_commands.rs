@@ -123,6 +123,7 @@ pub(super) enum TerminalFrameCommand {
     AppendLocalText {
         session_id: String,
         text: String,
+        reset_reconnect_state: bool,
     },
     SystemRecording {
         session_id: String,
