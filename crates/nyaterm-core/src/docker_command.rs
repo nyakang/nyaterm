@@ -171,12 +171,12 @@ mod tests {
             "docker pull x\nid",
             "sh -c 'docker pull nginx'",
             "docker pull --help",
-            "sudo docker compose pull web",
         ] {
             assert_eq!(classify(cmd), Some(PullCommand::Unsupported));
         }
         for cmd in [
             "sudo -S docker pull image",
+            "sudo docker compose pull web",
             "sudo -u user docker pull x",
             "true && sudo docker pull x",
         ] {
