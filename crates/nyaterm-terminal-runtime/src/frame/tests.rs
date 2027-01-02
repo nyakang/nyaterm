@@ -1395,8 +1395,27 @@ fn terminal_frame_local_notices_stay_on_primary_when_reconnecting_from_alternate
         .unwrap();
 
     // The reconnect flow appends its local notices before rekeying the stream.
-    pipeline.append_local_text("old", "\r\n[Session disconnected]\r\n");
-    pipeline.append_local_text("old", "[Reconnecting]\r\n");
+    pipeline.append_reconnect_local_text("old", "\r\n[Session disconnected]\r\n");
+    pipeline.append_reconnect_local_text("old", "[Reconnecting]\r\n");
+    pipeline.flush_for_test();
+    let mut notice_events = VecDeque::new();
+    pipeline.drain_events_into(&mut notice_events, usize::MAX);
+    let last_notice_snapshot = notice_events
+        .into_iter()
+        .filter_map(|event| match event {
+            TerminalFrameEvent::Snapshot(frame) if frame.session_id == "old" => Some(frame),
+            _ => None,
+        })
+        .next_back()
+        .expect("reconnect notice emits a live snapshot");
+    assert_eq!(
+        last_notice_snapshot.protocol_state,
+        Some(TerminalProtocolState {
+            alternate_screen: false,
+            alternate_scroll: true,
+            ..TerminalProtocolState::default()
+        })
+    );
     assert!(pipeline.rekey_session("old", "new", "UTF-8", 1_000));
 
     let moved = pipeline.take_session_for_transfer("new").unwrap().unwrap();
@@ -1422,6 +1441,24 @@ fn terminal_frame_local_notices_stay_on_primary_when_reconnecting_from_alternate
         all.iter()
             .all(|line| !line.contains("tui alt content") && !line.contains("tmux status line"))
     );
+}
+
+#[test]
+fn terminal_frame_plain_append_local_text_preserves_alternate_screen() {
+    let pipeline = TerminalFramePipeline::default();
+    let mut session = TerminalFrameSession::new("UTF-8", 1_000);
+    session.screen.advance(b"\x1b[?1049h\x1b[?1000;1006hALT");
+    assert!(session.screen.alternate_screen());
+    pipeline
+        .insert_sessions_from_transfer(vec![("live".into(), session)])
+        .unwrap();
+
+    pipeline.append_local_text("live", "\r\nlocal note\r\n");
+    pipeline.flush_for_test();
+
+    let moved = pipeline.take_session_for_transfer("live").unwrap().unwrap();
+    assert!(moved.screen.alternate_screen());
+    assert!(moved.screen.mouse_reporting());
 }
 
 #[test]
@@ -1480,6 +1517,7 @@ fn the_drain_tasks_frame_interest_mask_covers_every_reply_kind() {
         offset: 1,
         snapshot: Arc::new(screen.snapshot()),
         action_links: None,
+        protocol_state: None,
         revision: 1,
         purpose: TerminalFrameSnapshotPurpose::Paint,
         snapshot_duration: Duration::ZERO,
@@ -1509,6 +1547,7 @@ fn terminal_frame_event_queue_keeps_snapshot_wake_armed_across_output() {
         offset: 1,
         snapshot: Arc::new(screen.snapshot()),
         action_links: None,
+        protocol_state: None,
         revision: 1,
         purpose: TerminalFrameSnapshotPurpose::Paint,
         snapshot_duration: Duration::ZERO,
@@ -3277,6 +3316,7 @@ fn terminal_frame_event_queue_delivers_snapshot_reply_after_critical_pressure() 
                 offset: 0,
                 snapshot: Arc::new(screen.snapshot()),
                 action_links: None,
+                protocol_state: None,
                 revision: 1,
                 purpose: TerminalFrameSnapshotPurpose::Paint,
                 snapshot_duration: Duration::ZERO,

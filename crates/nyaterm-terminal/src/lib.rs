@@ -1863,27 +1863,47 @@ impl TerminalCore {
         let _ = self.proxy.drain();
     }
 
-    /// Reconnect-only repair: leave the alternate screen (DECSET 1049) when the
-    /// interrupted stream was still presenting it.
+    /// Reconnect-only repair: leave the alternate screen (DECSET 1049) and
+    /// restore shell-default presentation modes when an interrupted stream
+    /// dropped before a TUI/tmux could send its cleanup sequences.
     ///
-    /// A clean tmux/TUI exit sends `CSI ? 1049 l` before the connection ends,
-    /// but a network drop loses that sequence, so the reconnect reset would
-    /// otherwise keep the alternate-screen presentation and its wheel-to-
-    /// cursor-key emulation, and the mouse wheel could no longer scroll local
-    /// history. A re-attached remote sends a fresh `CSI ? 1049 h` itself, so
-    /// restoring the primary screen here is safe; normal program exits keep
-    /// their own `CSI ? 1049 l` handling. Reconnect reset and local-notice
-    /// entry points should call this.
+    /// A clean tmux/TUI exit sends `CSI ? 1049 l`, resets `DECSTBM` scroll
+    /// margins (`CSI r`), and restores cursor visibility (`CSI ? 25 h`), but a
+    /// network drop loses those sequences. Without resetting them, the
+    /// reconnect reset would keep the alternate-screen presentation (so the
+    /// wheel sends cursor keys instead of scrolling local history) or leave
+    /// restricted scroll margins and a hidden cursor on the primary shell. A
+    /// re-attached remote sends its own `CSI ? 1049 h` and TUI modes again;
+    /// normal program exits keep their existing stream handling.
     pub fn restore_primary_screen_after_reconnect(&mut self) {
-        if !self.alternate_screen() {
-            return;
+        let was_alternate = self.alternate_screen();
+        self.drain_alacritty_events();
+        // Clear origin mode first so any cursor restoration below uses full-
+        // screen coordinates rather than stale DECSTBM margins.
+        self.term
+            .unset_private_mode(ansi::PrivateMode::Named(NamedPrivateMode::Origin));
+        if was_alternate {
+            // Reset DECSTBM while still on the alternate grid so its implicit
+            // `goto(0, 0)` does not disturb the primary screen's cursor.
+            self.term.set_scrolling_region(1, None);
+            self.term.unset_private_mode(ansi::PrivateMode::Named(
+                NamedPrivateMode::SwapScreenAndSetRestoreCursor,
+            ));
+        } else if self.scroll_region_tracker.bounds() != (0, self.rows.saturating_sub(1)) {
+            let cursor = self.term.grid().cursor.point;
+            self.term.set_scrolling_region(1, None);
+            self.term.goto(cursor.line.0, cursor.column.0);
         }
-        self.term.unset_private_mode(ansi::PrivateMode::Named(
-            NamedPrivateMode::SwapScreenAndSetRestoreCursor,
-        ));
-        self.sync_presentation_state();
-        // The screen swap re-emits presentation events; reconnect output starts
-        // fresh, so drop them like `reset_session_input_protocols` does.
+        self.scroll_region_tracker.reset_region();
+        for mode in [NamedPrivateMode::ShowCursor, NamedPrivateMode::LineWrap] {
+            self.term.set_private_mode(ansi::PrivateMode::Named(mode));
+        }
+        for mode in [ansi::NamedMode::Insert, ansi::NamedMode::LineFeedNewLine] {
+            self.term.unset_mode(ansi::Mode::Named(mode));
+        }
+        if was_alternate {
+            self.sync_presentation_state();
+        }
         let _ = self.proxy.drain();
     }
 

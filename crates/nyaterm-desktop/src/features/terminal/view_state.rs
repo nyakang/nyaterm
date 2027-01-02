@@ -383,7 +383,7 @@ impl TerminalFeatureState {
         );
     }
 
-    pub(in crate::features) fn append_session_text_or_create(
+    pub(in crate::features) fn append_reconnect_notice_or_create(
         &mut self,
         session_id: &str,
         encoding: &str,
@@ -408,10 +408,10 @@ impl TerminalFeatureState {
         view.append_output(text);
         self.view
             .frame_pipeline
-            .append_local_text(session_id.to_string(), text.to_string());
+            .append_reconnect_local_text(session_id.to_string(), text.to_string());
     }
 
-    pub(in crate::features) fn append_existing_session_text(
+    pub(in crate::features) fn append_existing_reconnect_notice(
         &mut self,
         session_id: &str,
         text: &str,
@@ -420,7 +420,7 @@ impl TerminalFeatureState {
             view.append_output(text);
             self.view
                 .frame_pipeline
-                .append_local_text(session_id.to_string(), text.to_string());
+                .append_reconnect_local_text(session_id.to_string(), text.to_string());
         }
     }
 

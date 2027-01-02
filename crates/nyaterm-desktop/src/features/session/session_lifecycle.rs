@@ -482,7 +482,7 @@ impl NyaTermApp {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| self.settings.summary().interaction_default_encoding.clone());
         let scrollback_limit = self.terminal_scrollback_line_limit();
-        self.terminal.append_session_text_or_create(
+        self.terminal.append_reconnect_notice_or_create(
             session_id,
             &encoding,
             scrollback_limit,
@@ -655,7 +655,7 @@ impl NyaTermApp {
         }
         // Tauri: write cyan reconnecting line into the buffer before recreating.
         self.terminal
-            .append_existing_session_text(&old_id, RECONNECTING_BANNER);
+            .append_existing_reconnect_notice(&old_id, RECONNECTING_BANNER);
 
         // Close live backend if still present.
         if self.remote_desktop.is_session(&old_id) {

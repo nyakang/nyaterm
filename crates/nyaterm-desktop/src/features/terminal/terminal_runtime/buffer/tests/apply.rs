@@ -100,6 +100,7 @@ fn late_folded_snapshot_cannot_hide_output_after_disabling_command_rail() {
                     offset: 0,
                     snapshot: snapshot.clone(),
                     action_links: None,
+                    protocol_state: None,
                     revision: 100,
                     purpose: TerminalFrameSnapshotPurpose::Paint,
                     snapshot_duration: Duration::ZERO,
@@ -222,6 +223,7 @@ fn late_navigation_reply_cannot_override_a_newer_manual_scroll_reset() {
             offset: result.display_offset,
             snapshot,
             action_links: None,
+            protocol_state: None,
             revision: 1,
             purpose: TerminalFrameSnapshotPurpose::Paint,
             snapshot_duration: Duration::ZERO,
@@ -282,6 +284,7 @@ fn stale_revision_history_frame_reuses_surviving_rows_but_live_frame_is_rejected
                 offset,
                 snapshot,
                 action_links: None,
+                protocol_state: None,
                 revision: 1,
                 purpose: crate::models::TerminalFrameSnapshotPurpose::Paint,
                 snapshot_duration: Duration::ZERO,
@@ -791,7 +794,7 @@ fn session_exit_preserves_history_with_settled_or_pending_output_frames() {
             assert!(!visible.contains("SSH channel EOF"));
             assert!(app.session.notices.get("old").unwrap().visible().any(|entry| matches!(&entry.kind, crate::features::session::notices::SessionNoticeKind::Disconnected(reason) if reason == "SSH channel EOF")));
             app.terminal
-                .append_existing_session_text("old", "\r\n[Reconnecting]\r\n");
+                .append_existing_reconnect_notice("old", "\r\n[Reconnecting]\r\n");
             assert!(
                 app.terminal
                     .request_session_rekey("old", "new", "UTF-8", 1_000)
@@ -845,6 +848,65 @@ fn session_exit_preserves_history_with_settled_or_pending_output_frames() {
             }
         });
     }
+}
+
+#[test]
+fn disconnect_from_alternate_screen_syncs_protocol_state_and_local_wheel_before_reconnect() {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::{AppContext as _, TestAppContext};
+
+    let dir = TestConfigDir::new("nyaterm-disconnect-alt-protocol-sync");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
+
+    cx.update_entity(&app, |app, cx| {
+        app.terminal
+            .ensure_frame_session("s1".into(), "UTF-8".into(), 1_000);
+        let history = (0..60)
+            .map(|i| format!("history-{i}\r\n"))
+            .collect::<String>();
+        app.terminal
+            .view
+            .frame_pipeline
+            .submit_output("s1", history.into_bytes(), "UTF-8", 1_000);
+        // Simulate tmux on the alternate screen with mouse reporting, DECSET 1007,
+        // narrowed scroll margins, and a hidden cursor.
+        app.terminal.view.frame_pipeline.submit_output(
+            "s1",
+            b"\x1b[?1049h\x1b[?1000;1006;1007h\x1b[2;10r\x1b[?25l\x1b[2Jtmux pane".to_vec(),
+            "UTF-8",
+            1_000,
+        );
+        app.flush_terminal_frames_for_test(cx);
+
+        assert!(
+            app.terminal.view.views["s1"]
+                .protocol_state
+                .alternate_screen
+        );
+        assert!(app.terminal.view.views["s1"].protocol_state.mouse_reporting);
+        assert!(!app.terminal_local_scroll_enabled_for_session("s1"));
+
+        // Network drops: before any reconnect happens, the notice leaves alt screen
+        // and the snapshot must synchronize UI protocol state immediately.
+        app.mark_session_disconnected("s1", cx);
+        app.flush_terminal_frames_for_test(cx);
+
+        let view = &app.terminal.view.views["s1"];
+        assert!(!view.protocol_state.alternate_screen);
+        assert!(!view.protocol_state.mouse_reporting);
+        assert!(view.protocol_state.alternate_scroll);
+        assert!(app.terminal_local_scroll_enabled_for_session("s1"));
+        let snapshot = view.frame_snapshot.as_ref().expect("live snapshot exists");
+        assert!(!snapshot.history.alternate_screen);
+        assert!(snapshot.cursor.visible);
+        assert!(snapshot.scrollback_len > 0);
+        let visible = app.active_terminal_visible_text();
+        assert!(visible.contains("[Session disconnected]"));
+        assert!(!visible.contains("tmux pane"));
+    });
 }
 #[test]
 fn terminal_color_queries_follow_theme_preview_and_draft_cancellation_without_visible_panes() {

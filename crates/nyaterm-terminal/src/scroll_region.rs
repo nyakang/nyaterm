@@ -51,6 +51,9 @@ impl ScrollRegionTracker {
     pub(crate) fn reset_stream(&mut self) {
         self.parser = Processor::new();
     }
+    pub(crate) fn reset_region(&mut self) {
+        self.region.reset_state();
+    }
     pub(crate) fn bounds(&self) -> (usize, usize) {
         (self.region.top, self.region.bottom)
     }

@@ -60,6 +60,7 @@ pub(super) fn snapshot_frame(session_id: &str, offset: usize) -> TerminalFrameEv
             nyaterm_terminal::TerminalScreen::default().viewport_snapshot(offset),
         ),
         action_links: None,
+        protocol_state: None,
         revision: 1,
         purpose: TerminalFrameSnapshotPurpose::Paint,
         snapshot_duration: Duration::ZERO,
