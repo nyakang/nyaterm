@@ -1,9 +1,16 @@
 use std::collections::HashMap;
 
-use gpui::Entity;
+use gpui::{Entity, Task};
 
+use super::pane::PaneId;
 use super::workspace::FileManagerWorkspace;
 use crate::models::NavItem;
+
+#[derive(Default)]
+pub(super) struct InitialListingWatch {
+    pub(super) checks: u16,
+    pub(super) task: Option<Task<()>>,
+}
 
 #[derive(Clone)]
 pub(in crate::features) struct FileManagerSidebarRestore {
@@ -22,12 +29,82 @@ pub(in crate::features) struct FileManagerFeatureState {
     /// Reload attempts spent on a pane whose first listing never completed.
     /// Keyed by `"{manager_id}/{pane}"`.
     pub(super) initial_reloads: HashMap<String, u8>,
+    /// Each session owns its check budget and at most one cancellable timer.
+    pub(super) initial_listing_watches: HashMap<String, InitialListingWatch>,
+    /// When the first listing of a pane was requested, keyed by
+    /// `"{manager_id}/{pane}"`, so the wait that ends on screen can be measured
+    /// instead of guessed at.
+    pub(super) initial_listing_started: HashMap<String, std::time::Instant>,
     next_id: u64,
     sidebar_restore: Option<FileManagerSidebarRestore>,
     sidebar_restore_suppressed: bool,
 }
 
 impl FileManagerFeatureState {
+    /// Forget the watch kept on a file-only session's first listing.
+    ///
+    /// The watch is keyed by session id and a session id can be reused — a
+    /// reconnect keeps it, a reopened connection copies the workspace — so a key
+    /// left behind would make the next attempt believe a check is already
+    /// scheduled and never re-check at all. The retry budget is deliberately not
+    /// touched here: it belongs to the retry ladder and must only be cleared when
+    /// a backend is replaced.
+    pub(in crate::features) fn forget_initial_listing(&mut self, session_id: &str) {
+        // Dropping the owned task also cancels a timer that has not fired yet.
+        self.initial_listing_watches.remove(session_id);
+    }
+
+    pub(super) fn start_initial_listing(&mut self, manager_id: &str, pane: PaneId, unlisted: bool) {
+        if !unlisted {
+            return;
+        }
+        let key = format!("{manager_id}/{}", pane.as_str());
+        if let std::collections::hash_map::Entry::Vacant(entry) =
+            self.initial_listing_started.entry(key)
+        {
+            entry.insert(std::time::Instant::now());
+            tracing::info!(
+                stage = "file_manager_first_listing",
+                manager_id,
+                pane = pane.as_str(),
+                "requested the first listing"
+            );
+        }
+    }
+
+    pub(super) fn finish_initial_listing(&mut self, manager_id: &str, pane: PaneId) {
+        let key = format!("{manager_id}/{}", pane.as_str());
+        let retries = self.initial_reloads.remove(&key).unwrap_or(0);
+        if let Some(started) = self.initial_listing_started.remove(&key) {
+            tracing::info!(
+                stage = "file_manager_first_listing",
+                manager_id,
+                pane = pane.as_str(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                retries,
+                "the first listing is on screen"
+            );
+        }
+    }
+
+    pub(super) fn forget_initial_listing_pane(&mut self, manager_id: &str, pane: PaneId) {
+        let key = format!("{manager_id}/{}", pane.as_str());
+        self.initial_reloads.remove(&key);
+        self.initial_listing_started.remove(&key);
+    }
+
+    /// The same for a file manager workspace that is going away entirely.
+    pub(in crate::features) fn forget_initial_listing_manager(&mut self, manager_id: &str) {
+        if let Some(session_id) = manager_id.strip_prefix("sftp-") {
+            self.forget_initial_listing(session_id);
+        }
+        let prefix = format!("{manager_id}/");
+        self.initial_reloads
+            .retain(|key, _| !key.starts_with(&prefix));
+        self.initial_listing_started
+            .retain(|key, _| !key.starts_with(&prefix));
+    }
+
     pub(in crate::features) fn workspace(&self, id: &str) -> Option<Entity<FileManagerWorkspace>> {
         self.workspaces
             .get(id)
@@ -54,10 +131,12 @@ impl FileManagerFeatureState {
         &mut self,
         id: &str,
     ) -> Option<Entity<FileManagerWorkspace>> {
+        self.forget_initial_listing_manager(&format!("sftp-{id}"));
         self.sftp_workspaces.remove(id)
     }
 
     pub(in crate::features) fn remove_sftp_session(&mut self, id: &str) {
+        self.forget_initial_listing_manager(&format!("sftp-{id}"));
         self.sftp_workspaces.remove(id);
     }
     pub(in crate::features) fn insert_android(
@@ -81,6 +160,7 @@ impl FileManagerFeatureState {
     }
 
     pub(in crate::features) fn remove(&mut self, id: &str) -> Option<Entity<FileManagerWorkspace>> {
+        self.forget_initial_listing_manager(id);
         self.workspaces.remove(id)
     }
 
@@ -105,6 +185,10 @@ impl FileManagerFeatureState {
         new_id: &str,
         cx: &mut AppContext,
     ) {
+        // The driver is keyed by manager id, so a reused id must not inherit the
+        // bookkeeping of the session that used it before.
+        self.forget_initial_listing_manager(&format!("sftp-{old_id}"));
+        self.forget_initial_listing_manager(&format!("sftp-{new_id}"));
         if let Some(workspace) = self.sftp_workspaces.remove(old_id) {
             self.sftp_workspaces.insert(new_id.to_string(), workspace);
         }

@@ -171,7 +171,6 @@ impl NyaTermApp {
             };
             let missing = result.as_ref().err().is_some_and(|(missing, _)| *missing);
             let success = result.is_ok();
-            let reload_key = format!("{manager_id}/{}", pane_id.as_str());
             let retry_manager_id = manager_id.clone();
             let _ = this.update(cx, |app, cx| {
                 let show_hidden = app.settings.summary().ui_file_explorer_show_hidden_files;
@@ -195,7 +194,8 @@ impl NyaTermApp {
                     changed
                 });
                 if changed && success {
-                    app.file_manager.initial_reloads.remove(&reload_key);
+                    app.file_manager
+                        .finish_initial_listing(&manager_id, pane_id);
                     app.persist_file_manager_settings(cx);
                 }
                 if !success {
@@ -331,7 +331,7 @@ impl NyaTermApp {
         pane_id: PaneId,
         cx: &mut Context<Self>,
     ) {
-        const MAX_INITIAL_RELOADS: u8 = 4;
+        const MAX_INITIAL_RELOADS: u8 = 6;
         let Some(workspace) = self.file_manager.workspace(&manager_id) else {
             return;
         };
@@ -363,20 +363,121 @@ impl NyaTermApp {
             return;
         }
         *attempts += 1;
+        // Recover short readiness races quickly, while retaining later attempts
+        // for backends that need several seconds to recover.
         let delay = match *attempts {
-            1 => Duration::from_millis(300),
-            2 => Duration::from_secs(1),
-            3 => Duration::from_secs(3),
+            1 => Duration::from_millis(100),
+            2 => Duration::from_millis(200),
+            3 => Duration::from_millis(400),
+            4 => Duration::from_millis(800),
+            5 => Duration::from_secs(3),
             _ => Duration::from_secs(5),
         };
+        let workspace_id = workspace.entity_id();
+        let generation = workspace.read(cx).pane(pane_id).generation;
         let app = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(delay).await;
             let _ = app.update(cx, |app, cx| {
+                let Some(workspace) = app.file_manager.workspace(&manager_id) else {
+                    return;
+                };
+                let pane = workspace.read(cx).pane(pane_id);
+                if workspace.entity_id() != workspace_id
+                    || pane.generation != generation
+                    || pane.endpoint != endpoint
+                    || !pane.needs_initial_listing()
+                    || pane
+                        .error
+                        .as_deref()
+                        .is_some_and(listing_failure_is_permanent)
+                {
+                    return;
+                }
+                if let PaneEndpoint::Session(id) = &endpoint
+                    && (app.session.is_disconnected(id) || !app.sftp_session_ready(id))
+                {
+                    return;
+                }
                 app.refresh_file_manager_pane(manager_id, pane_id, cx);
             });
         })
         .detach();
+    }
+
+    /// Keep re-checking a file-only session that is still waiting for its backend.
+    ///
+    /// A standalone SFTP pane lists its directory once the backend reports ready,
+    /// and that readiness is one event per session. The event can be missed — or
+    /// arrive before the view exists — and a file-only session has no shell output
+    /// that would retrigger the load, so the pane stays empty until the user
+    /// presses refresh. This re-checks readiness on a slow schedule instead, using
+    /// the same path a tab ensure uses.
+    pub(in crate::features) fn watch_file_manager_initial_listing(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        const CHECK: Duration = Duration::from_millis(250);
+        /// Enough ticks to cover a connection that needs half a minute, without
+        /// asking a backend that never becomes usable forever.
+        const MAX_CHECKS: u16 = 120;
+
+        let manager_id = format!("sftp-{session_id}");
+        let Some(workspace) = self.file_manager.workspace(&manager_id) else {
+            self.file_manager.forget_initial_listing(session_id);
+            return;
+        };
+        // A pane is only worth watching while it waits for its backend: a listing
+        // already requested must keep exactly the timing it would have without
+        // this watch, and a failed one stays with the retry ladder.
+        let waiting = [PaneId::Left, PaneId::Right]
+            .into_iter()
+            .any(|pane| workspace.read(cx).pane(pane).waiting_for_backend);
+        if !waiting || self.session.is_disconnected(session_id) {
+            self.file_manager.forget_initial_listing(session_id);
+            return;
+        }
+        let watch = self
+            .file_manager
+            .initial_listing_watches
+            .entry(session_id.to_string())
+            .or_default();
+        if watch.checks >= MAX_CHECKS || watch.task.is_some() {
+            // One check per session at a time; a burst of asks is still one check.
+            return;
+        }
+        let session_id = session_id.to_string();
+        let app = cx.entity().downgrade();
+        watch.task = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(CHECK).await;
+            let _ = app.update(cx, |app, cx| {
+                let Some(watch) = app
+                    .file_manager
+                    .initial_listing_watches
+                    .get_mut(&session_id)
+                else {
+                    return;
+                };
+                watch.task.take();
+                watch.checks += 1;
+                let waiting = app
+                    .file_manager
+                    .workspace(&manager_id)
+                    .is_some_and(|workspace| {
+                        [PaneId::Left, PaneId::Right].into_iter().any(|pane| {
+                            let pane = workspace.read(cx).pane(pane);
+                            pane.endpoint.session_id() == Some(session_id.as_str())
+                                && pane.waiting_for_backend
+                        })
+                    });
+                if !waiting || app.session.is_disconnected(&session_id) {
+                    app.file_manager.forget_initial_listing(&session_id);
+                    return;
+                }
+                app.poll_sftp_session_readiness(&session_id, cx);
+            });
+        }));
     }
 
     pub(in crate::features) fn refresh_file_manager_pane(
@@ -398,6 +499,15 @@ impl NyaTermApp {
         self.transfer
             .directory_browser
             .invalidate_path(&endpoint, &path);
+        self.file_manager.start_initial_listing(
+            &manager_id,
+            pane_id,
+            workspace
+                .read(cx)
+                .pane(pane_id)
+                .last_successful_path
+                .is_none(),
+        );
         if path.display_path.is_empty() {
             self.navigate_file_manager_home(manager_id, pane_id, cx);
         } else {
@@ -535,10 +645,12 @@ impl NyaTermApp {
         }
     }
 
-    /// Forget the initial-listing budget of a session's panes.
+    /// Forget everything the initial-listing driver knows about a session's panes.
     ///
-    /// A reconnect starts a new backend, so retries spent on the previous
-    /// connection must not keep the new one from listing.
+    /// A reconnect reuses the session id and starts a new backend, so both the
+    /// retries spent on the previous connection and the bookkeeping of the driver
+    /// must go with it. Bookkeeping left behind would make the pane believe a
+    /// check is already scheduled and never list the new connection at all.
     fn clear_file_manager_initial_reloads(&mut self, session_id: &str, cx: &mut Context<Self>) {
         let keys: Vec<String> = self
             .file_manager
@@ -554,7 +666,11 @@ impl NyaTermApp {
             .collect();
         for key in keys {
             self.file_manager.initial_reloads.remove(&key);
+            self.file_manager.initial_listing_started.remove(&key);
         }
+        // A reconnect reuses the session id, so the watch that counted checks for
+        // the previous connection must start over with the new one.
+        self.file_manager.forget_initial_listing(session_id);
     }
 
     pub(in crate::features) fn refresh_file_manager_session_panes(

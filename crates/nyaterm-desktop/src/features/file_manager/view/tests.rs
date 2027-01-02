@@ -1,4 +1,5 @@
 mod focus;
+mod initial_listing;
 mod peer_send;
 
 use crate::features::NyaTermApp;
@@ -452,6 +453,67 @@ fn a_standalone_sftp_view_waits_for_the_backend_before_its_first_listing(cx: &mu
 }
 
 #[gpui::test]
+fn a_missed_readiness_signal_still_lists_the_first_directory(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-sftp-missed-readiness");
+    let session_id = "sftp-missed-readiness";
+    let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    std::fs::write(root.path().join("ready.txt"), "fixture").unwrap();
+    let workspace = app.update(cx, |app, cx| {
+        let mut ssh = app
+            .session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.ssh_config.clone())
+            .expect("ssh config");
+        ssh.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp;
+        let metadata = app.session.metadata_mut(session_id).unwrap();
+        metadata.ssh_config = Some(ssh.clone());
+        metadata.launch_config =
+            crate::models::SessionLaunchConfig::Sftp(Box::new(crate::models::SftpLaunchConfig {
+                ssh: Box::new(ssh),
+                initial_directory: root.path().to_string_lossy().into_owned(),
+                local_initial_directory: String::new(),
+            }));
+        app.ensure_sftp_session_view(session_id, cx);
+        app.file_manager
+            .workspace(&format!("sftp-{session_id}"))
+            .unwrap()
+    });
+    let cx = &mut session_focus_test_window(cx, &app);
+    cx.read(|cx| {
+        let left = workspace.read(cx).pane(PaneId::Left);
+        assert_eq!(left.generation, 0);
+        assert!(left.waiting_for_backend);
+    });
+    cx.advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    cx.read(|cx| assert_eq!(workspace.read(cx).pane(PaneId::Left).generation, 0));
+    // Publish readiness without ensuring the view. A local backend supplies real
+    // directory I/O for this driver test without opening an SSH connection.
+    app.update(cx, |app, _| {
+        let metadata = app.session.metadata_mut(session_id).unwrap();
+        metadata.confirmed_ssh_runtime_mode =
+            Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp);
+        metadata.launch_config = crate::models::SessionLaunchConfig::Local(
+            nyaterm_transport::LocalSessionConfig::default(),
+        );
+    });
+    cx.advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    wait_for_listings(cx, &workspace);
+    cx.read(|cx| {
+        let left = workspace.read(cx).pane(PaneId::Left);
+        assert!(
+            left.generation > 0,
+            "the pane must recover a listing nobody else starts"
+        );
+        assert!(!left.waiting_for_backend);
+        assert_eq!(left.last_successful_path.as_ref(), Some(&left.path));
+        assert!(left.entries.iter().any(|entry| entry.name == "ready.txt"));
+    });
+}
+
+#[gpui::test]
 fn a_failed_first_listing_is_retried_across_the_handshake_window(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let root = TestTempDir::new("nyaterm-sftp-initial-retry");
@@ -491,22 +553,26 @@ fn a_failed_first_listing_is_retried_across_the_handshake_window(cx: &mut TestAp
     let cx = &mut session_focus_test_window(cx, &app);
     let generation =
         |cx: &mut VisualTestContext| cx.read(|cx| workspace.read(cx).pane(PaneId::Left).generation);
-    // A retry that only waits for the next frame would never reach a backend
-    // that needs seconds to come up, so each wait is advanced through.
-    for (delay, expected) in [
-        (Duration::from_millis(400), 2),
-        (Duration::from_millis(1_200), 3),
-        (Duration::from_secs(3), 4),
-        (Duration::from_secs(5), 5),
-    ] {
-        cx.advance_clock(delay);
-        cx.run_until_parked();
-        assert_eq!(generation(cx), expected, "retry after {delay:?}");
-    }
+    // The first two retries recover short races without waiting seconds.
+    cx.advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(
+        generation(cx) >= 3,
+        "the short waits must already have retried twice"
+    );
+    cx.advance_clock(Duration::from_millis(1_100));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), 5, "all four quick retries remain available");
+    cx.advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), 6, "a later retry covers a slow backend");
+    cx.advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), 7, "the budget is six retries");
     // The budget stops a permanently broken endpoint from looping.
     cx.advance_clock(Duration::from_secs(10));
     cx.run_until_parked();
-    assert_eq!(generation(cx), 5);
+    assert_eq!(generation(cx), 7);
 }
 
 #[gpui::test]
@@ -554,6 +620,16 @@ fn a_permission_failure_does_not_spend_the_retry_budget(cx: &mut TestAppContext)
             "a permanent failure must not spend another retry"
         );
     });
+    let cx = &mut session_focus_test_window(cx, &app);
+    cx.advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert_eq!(
+            workspace.read(cx).pane(PaneId::Left).generation,
+            1,
+            "a pending retry must also respect a permanent failure"
+        );
+    });
 }
 
 #[gpui::test]
@@ -587,12 +663,12 @@ fn reconnecting_restores_the_initial_listing_budget(cx: &mut TestAppContext) {
     let manager_id = format!("sftp-{session_id}");
     let key = format!("{manager_id}/{}", PaneId::Left.as_str());
     app.update(cx, |app, cx| {
-        for _ in 0..4 {
+        for _ in 0..6 {
             app.retry_file_manager_initial_listing(manager_id.clone(), PaneId::Left, cx);
         }
         assert_eq!(
             app.file_manager.initial_reloads.get(&key).copied(),
-            Some(4),
+            Some(6),
             "the retries are spent on the current connection"
         );
         app.mark_file_manager_session_disconnected(session_id, true, cx);

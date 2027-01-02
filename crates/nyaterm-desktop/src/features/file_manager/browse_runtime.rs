@@ -164,9 +164,9 @@ impl NyaTermApp {
                     committed: committed_now,
                 } = step;
                 if committed_now {
-                    let key = format!("{manager_id}/{}", pane_id.as_str());
                     let _ = app.update(cx, |app, _| {
-                        app.file_manager.initial_reloads.remove(&key);
+                        app.file_manager
+                            .finish_initial_listing(&manager_id, pane_id);
                     });
                 }
                 if missing {
