@@ -169,7 +169,7 @@ pub struct WizardResultRow {
     /// of being planned, so it carries no plan target of its own.
     pub autofill: bool,
     /// Stored record id carried by the commit outcome, when one was written.
-    /// `None` for skipped/failed rows and for entries that write nothing.
+    /// `None` for skipped/failed rows and parser notices.
     pub record_id: Option<String>,
 }
 

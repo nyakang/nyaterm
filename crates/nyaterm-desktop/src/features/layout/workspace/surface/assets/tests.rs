@@ -1061,6 +1061,49 @@ fn select_assets_only_replaces_the_whole_selection_from_another_flow() {
 }
 
 #[test]
+fn revealed_assets_clear_hidden_filters_and_scroll_to_the_selection_in_each_layout() {
+    for mode in [AssetViewMode::List, AssetViewMode::Cards] {
+        let root = TestTempDir::new("nyaterm-assets-reveal");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, &root, mode);
+        app.update(&mut cx, |app, _| {
+            app.connection_state.replace_loaded(
+                (0..100)
+                    .map(|i| connection(&format!("host-{i:03}")))
+                    .collect(),
+                Vec::new(),
+            );
+        });
+        let cx = &mut host(&mut cx, &app);
+        draw(cx);
+        let search = app.read_with(cx, |app, _| app.start_workspace.search_field());
+        search.update(cx, |search, cx| search.set_content("unrelated", cx));
+        app.update(cx, |app, cx| {
+            app.start_workspace
+                .toggle_filter(nyaterm_core::AssetFilterKey::Tag("other".into()));
+            cx.notify();
+        });
+        draw(cx);
+        app.read_with(cx, |app, _| {
+            assert!(app.start_workspace.visible_records().is_empty())
+        });
+        app.update(cx, |app, cx| {
+            app.start_workspace.reveal_assets(&["host-080".into()], cx);
+            cx.notify();
+        });
+        draw(cx);
+        draw(cx);
+        let position = item_position(cx, mode, "host-080");
+        assert!(position.y > px(0.) && position.y < px(700.));
+        app.read_with(cx, |app, _| {
+            assert!(app.start_workspace.is_asset_selected("host-080"));
+            assert!(!app.start_workspace.asset_reveal_pending());
+        });
+    }
+}
+
+#[test]
 fn visible_selection_keeps_shift_anchor_and_preserves_hidden_items() {
     let root = TestTempDir::new("nyaterm-visible-selection");
     let mut cx = TestAppContext::single();

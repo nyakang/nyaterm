@@ -221,27 +221,68 @@ impl NyaTermApp {
                 }
             }
             Event::OpenInAssets if wizard.phase == WizardPhase::Done => {
-                // Capture the ticked ids before discarding the wizard; the
-                // selection lives on the wizard, not the asset list.
                 let ids = wizard.result_selected_ids();
-                let handle = self.connection_state.import_wizard_window_handle();
-                self.connection_state.clear_import_wizard_window();
-                self.connection_state.release_import_wizard();
-                if let Some(handle) = handle {
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, _| window.remove_window());
-                    });
-                }
                 if ids.is_empty() {
-                    cx.notify();
                     return;
                 }
-                self.open_assets_workspace_tab(cx);
-                self.start_workspace.select_assets_only(&ids);
-                cx.notify();
+                // The commit report can arrive before the asynchronous catalog
+                // refresh. Load it before assets can prune the new selection.
+                if ids
+                    .iter()
+                    .any(|id| self.connection_state.connection_by_id(id).is_none())
+                {
+                    let ticket = ImportRequest::start(&panel, cx);
+                    self.refresh_store_from_runtime_and_sync_theme_then(
+                        move |app, cx| {
+                            if let Some(panel) = ticket.current(app, cx)
+                                && !panel.read(cx).closed()
+                            {
+                                app.open_import_result_assets(&panel, cx);
+                            }
+                        },
+                        cx,
+                    );
+                } else {
+                    self.open_import_result_assets(&panel, cx);
+                }
             }
             _ => {}
         }
+    }
+
+    fn open_import_result_assets(
+        &mut self,
+        panel: &Entity<ImportWizardPanel>,
+        cx: &mut Context<Self>,
+    ) {
+        let ids = panel.read(cx).wizard.result_selected_ids();
+        let ids: Vec<String> = ids
+            .into_iter()
+            .filter(|id| {
+                let exists = self.connection_state.connection_by_id(id).is_some();
+                if !exists {
+                    panel.update(cx, |panel, cx| {
+                        panel.wizard.toggle_result_row(id, false);
+                        cx.notify();
+                    });
+                }
+                exists
+            })
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let handle = self.connection_state.import_wizard_window_handle();
+        self.connection_state.clear_import_wizard_window();
+        self.connection_state.release_import_wizard();
+        if let Some(handle) = handle {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+        self.start_workspace.reveal_assets(&ids, cx);
+        self.open_assets_workspace_tab(cx);
+        cx.notify();
     }
 
     fn import_wizard_browse(

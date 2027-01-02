@@ -11,7 +11,8 @@ use super::models::ResultTarget;
 use gpui::{
     AnyElement, App, Context, Div, IntoElement, SharedString, Stateful, Window, div,
     prelude::{
-        InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+        FluentBuilder as _, InteractiveElement as _, ParentElement as _,
+        StatefulInteractiveElement as _, Styled as _,
     },
     px, rgb,
 };
@@ -153,8 +154,8 @@ impl ResultTableDelegate {
     /// Extra pixels the reason column may grow into, so the table edge meets the
     /// window edge.
     fn fill_slack(&self) -> f32 {
-        // name 340 + kind 130 + status 110 + action 76, plus the base reason width.
-        (self.fill - 656. - 420.).clamp(0., 6000.)
+        // Selection, name, kind, status and action, plus the base reason width.
+        (self.fill - (40. + 320. + 120. + 110. + 76.) - 420.).clamp(0., 6000.)
     }
 }
 
@@ -228,6 +229,7 @@ impl TableDelegate for ResultTableDelegate {
         let palette = self.palette;
         let content: AnyElement = if col_ix == COL_SELECT {
             let all = self.all_selected();
+            let selectable = self.rows.iter().any(WizardResultRow::is_selectable);
             let handler = self.handler.clone();
             div()
                 .id("import-wizard.result.select-all")
@@ -235,11 +237,12 @@ impl TableDelegate for ResultTableDelegate {
                 .flex()
                 .items_center()
                 .justify_center()
-                .cursor_pointer()
                 .child(check_box(palette, all))
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    handler(ImportWizardAction::ToggleResultAll(!all), cx);
+                .when(selectable, |this| {
+                    this.cursor_pointer().on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        handler(ImportWizardAction::ToggleResultAll(!all), cx);
+                    })
                 })
                 .into_any_element()
         } else {
@@ -278,12 +281,14 @@ impl TableDelegate for ResultTableDelegate {
         let handler = self.handler.clone();
         match col_ix {
             COL_SELECT => {
+                if !row.is_selectable() {
+                    return div().into_any_element();
+                }
                 let Some(record_id) = row.record_id.clone() else {
                     return div().into_any_element();
                 };
-                let selectable = row.is_selectable();
                 let selected = self.selected.contains(&record_id);
-                let mut cell = div()
+                div()
                     .id(SharedString::from(format!(
                         "import-wizard.result.select.{row_ix}"
                     )))
@@ -292,18 +297,16 @@ impl TableDelegate for ResultTableDelegate {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(check_box(palette, selected));
-                if selectable {
-                    let handler = handler.clone();
-                    cell = cell.cursor_pointer().on_click(move |_, _, cx| {
+                    .child(check_box(palette, selected))
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         handler(
                             ImportWizardAction::ToggleResultRow(record_id.clone(), !selected),
                             cx,
                         );
-                    });
-                }
-                cell.into_any_element()
+                    })
+                    .into_any_element()
             }
             COL_NAME => {
                 let detail = row.detail.clone();
@@ -461,5 +464,45 @@ mod tests {
         assert_eq!(table.rows[0].outcome, WizardOutcomeKind::Failed);
         assert_eq!(table.rows[0].bucket(), ResultBucket::Credentials);
         assert!(table.rows[0].autofill);
+    }
+
+    #[test]
+    fn select_all_status_ignores_credentials_and_requires_a_visible_written_connection() {
+        let palette = nyaterm_ui::theme_palette("github-dark");
+        let mut table = ResultTableDelegate::new(Rc::new(|_, _| {}), palette);
+        let row = |target, outcome, id: &str| WizardResultRow {
+            target,
+            outcome,
+            name: String::new(),
+            detail: None,
+            reason: WizardResultReason::None,
+            autofill: false,
+            record_id: Some(id.into()),
+        };
+        let session = row(
+            ResultTarget::Connection,
+            WizardOutcomeKind::Written,
+            "session",
+        );
+        let account = row(ResultTarget::Account, WizardOutcomeKind::Written, "account");
+        let selected = HashSet::from(["session".into(), "hidden".into()]);
+        table.set_rows(vec![session.clone(), account.clone()], &selected, palette);
+        assert!(table.all_selected());
+        table.set_rows(vec![session], &HashSet::new(), palette);
+        assert!(!table.all_selected());
+        table.set_rows(vec![account], &selected, palette);
+        assert!(!table.all_selected());
+        table.set_rows(
+            vec![row(
+                ResultTarget::Connection,
+                WizardOutcomeKind::Failed,
+                "failed",
+            )],
+            &selected,
+            palette,
+        );
+        assert!(!table.all_selected());
+        table.set_rows(Vec::new(), &selected, palette);
+        assert!(!table.all_selected());
     }
 }
