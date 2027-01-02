@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub(in crate::features) struct SshSessionConfigBuildContext {
+    pub(in crate::features) relay_policy: crate::features::session::docker_relay::Policy,
     pub attempt: nyaterm_transport::connection_attempt::ConnectionAttempt,
     pub(in crate::features) store: StoreBlockingClient,
     pub(in crate::features) host_key_policy: String,
@@ -37,7 +38,15 @@ impl NyaTermApp {
             } else {
                 self.settings.summary().terminal_keep_alive_interval
             };
+        let applied = self
+            .settings
+            .settings_draft_snapshot()
+            .map_or_else(|| self.settings.summary(), |draft| &draft.settings);
+        self.session
+            .relay_policy
+            .publish(applied.docker_relay.clone());
         SshSessionConfigBuildContext {
+            relay_policy: self.session.relay_policy.clone(),
             attempt: Default::default(),
             store: self.store_blocking_client(),
             host_key_policy: self.settings.summary().host_key_policy.clone(),

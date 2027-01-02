@@ -1,8 +1,10 @@
 use super::ConnectionEditorSectionContext;
 use crate::features::NyaTermApp;
-use crate::features::pages::connections::list::editor_field;
+use crate::features::connections::ConnectionEditorToggle;
+use crate::features::pages::connections::list::{editor_field, editor_row_list, editor_toggle_row};
 use crate::models::{ConnectionEditorField, ConnectionEditorSelect, ConnectionKindTab};
-use gpui::{Context, Div, IntoElement, Window};
+use gpui::prelude::*;
+use gpui::{Context, Div, IntoElement, Window, div};
 use nyaterm_connections_gpui::network::{NetworkPage, RouteMode};
 use nyaterm_core::models::network::routes::route_hops;
 use nyaterm_i18n::t;
@@ -125,7 +127,7 @@ impl NyaTermApp {
         } else {
             editor.name.clone()
         };
-        NetworkPage {
+        let page = NetworkPage {
             palette,
             mode,
             catalog,
@@ -151,6 +153,22 @@ impl NyaTermApp {
         }
         .render(cx.listener(|this, mode: &RouteMode, window, cx| {
             this.switch_network_route(*mode, window, cx)
-        }))
+        }));
+        if !editor.kind.is_ssh_backed() {
+            return page;
+        }
+        let relay = editor_row_list(palette).child(editor_toggle_row(
+            palette,
+            "connection-editor-docker-relay",
+            t!("settings.dockerRelay"),
+            Some(t!("settings.dockerRelayServerDesc").into()),
+            None,
+            editor.docker_relay_enabled,
+            editor.ssh_profile == nyaterm_core::SshProfile::Standard,
+            cx.listener(|this, _, _, cx| {
+                this.toggle_connection_editor_flag(ConnectionEditorToggle::DockerRelay, cx);
+            }),
+        ));
+        div().flex().flex_col().gap_3().child(page).child(relay)
     }
 }

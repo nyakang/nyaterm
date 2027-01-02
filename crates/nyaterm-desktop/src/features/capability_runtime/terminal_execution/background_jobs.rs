@@ -8,9 +8,7 @@ use nyaterm_mcp_protocol::{
     ConnectionPollResult, ConnectionStartResult, ConnectionStopResult, ExecutionTarget, RpcError,
     TerminalBackend, TerminalJobStatus, TerminalPollArgs, TerminalProcessState, TerminalStartArgs,
 };
-use nyaterm_transport::ssh_execution::streaming::{
-    SshExecEvent, SshExecFailureStage, stream_ssh_command,
-};
+use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, SshExecFailureStage};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -156,10 +154,10 @@ impl NyaTermApp {
             match await_blocking_result(task).await {
                 Ok(lease) => {
                     let timeout = deadline.saturating_duration_since(Instant::now());
-                    stream_ssh_command(
+                    super::docker::stream(
                         lease.config(),
                         Some(lease.connection.handle()),
-                        args.command.into_bytes(),
+                        args.command,
                         timeout,
                         interrupt,
                         sender,

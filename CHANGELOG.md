@@ -13,6 +13,59 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
+## [2.2.2] - 2027-01-01
+
+### Added
+
+- **Connections and files:** Export saved connections to Excel workbooks and choose `.xlsx` or encrypted `.nya` backups through a unified wizard; transfer WSL files from the Windows file browser; resolve owner and group names in standalone SFTP sessions.
+- **Remote desktop:** Reconnect from RDP, VNC and SPICE tabs.
+- **Terminal:** Triple-click to select complete soft-wrapped logical lines, configure page-scroll overlap, and navigate visible command suggestions with Ctrl+N / Ctrl+P.
+- **AI:** Add a conversation outline; review Ask command handoffs to terminal fill or Agent runs, resume paused Agent runs, set the maximum step count to 0 for unlimited steps, and configure submission shortcuts such as Ctrl+Enter.
+- **Plugins:** Add cancellable terminal-output and prompt waits, scoped permission reviews, and collapsible or hidden action lists.
+- **Desktop:** Add configurable Assets and Monitoring shortcuts and recover hidden activity-bar items from the opposite side.
+
+### Fixed
+
+- **Cloud sync:** Unify preview, confirmation and publication, resume reviews from the sidebar or tray, reject stale decisions and pause automatic sync during review; fix SFTP preview failures and recovery of truncated WebDAV pointers during reviewed pushes.
+- **Terminal and SSH:** Fix logical-line selection and copying across snapshot boundaries, multiline PowerShell command ordering in plain-text mode, and parsing of `ssh -A` / `ssh -a` options.
+- **File transfers:** Fix X/YMODEM upload job ownership, ZMODEM download completion after ZFIN, file-manager column resizing after mouse release, and Excel exports to writable Windows folders.
+- **AI and plugins:** Use the resolved local shell for AI terminal commands, align duplicate session names with workspace tab numbers, and fix plugin lifecycle handling during startup cancellation and task cleanup.
+- **Forms and windows:** Bind asynchronous file-property results to their originating dialog and macro variables to their run; isolate state across form closing, reopening and asynchronous saves, and fix activity-bar icon drop zones.
+
+### Performance and stability
+
+- **Terminal:** Reduce repeated glyph and highlight work, accelerate regex, mixed-width text and grid searches, and reduce wrapped-highlight processing overhead.
+- **Recording:** Improve asciicast encoding changes, compressed-file finalization and per-connection settings; add seeking, segment playback and output-only exports, and incrementally index changed recordings in the background.
+- **Desktop:** Reduce snapshot copying and unrelated refreshes in settings, sync history, plugin catalogs, previews and monitoring; optimize quick switching, connection lookups, command history and long macro-step lists.
+- **Transfers and automation:** Improve transfer queue scheduling and batch-script admission; validate the full WSL local-copy inventory before writing and preserve timestamps according to settings.
+
+### Refactoring and improvements
+
+- Clarify ownership of command, connection, sync, network-tool and file-operation forms, and share shortcut resolution and remote-desktop trust and retry policies to reduce cross-window state interference.
+- Application packages contain only the application and MCP; native components including Android and SPICE continue through the independent component installation and update channel.
+
+### UI and interaction
+
+- Refine the terminal find bar and highlight active search conditions, simplify proxy and SSH jump-host selection, reorganize AI panel actions, and open model settings directly from the setup prompt.
+
+### Documentation and localization
+
+- Use shared JSON localization catalogs and centralized locale access, and refresh recording documentation, translated interface strings and legacy plugin download naming.
+
+### Contributors
+
+- @shejingui: Add Ctrl+N / Ctrl+P command-suggestion navigation (PR #1718).
+- @fonaix: Add page-scroll overlap and wrapped-line selection, and fix SFTP sync previews (PR #1715).
+- @symowl: Improve activity-bar icon drop zones and cross-side hidden-item recovery (PR #1713, PR #1711).
+- @hexwander: Align duplicate AI session names with tab numbers (PR #1708).
+- @Kowalskix1: Add WSL file-browser transfers (PR #1704).
+- @ahad-hossin: Fix SSH agent-forwarding option parsing (PR #1700).
+
+### Upgrade notes
+
+- Install native Android, SPICE, RDP and VNC components from the Plugins panel; compatible installed components remain available after application upgrades.
+- The macOS v2.0.9 / v2.1.0 updater may report missing helpers. Quit NyaTerm and manually replace the application using the DMG for the same architecture and release channel, retaining existing user data.
+
 ## [2.2.1] - 2026-12-29
 
 ### Added

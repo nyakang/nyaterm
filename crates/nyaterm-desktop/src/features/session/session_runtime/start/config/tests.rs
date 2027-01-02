@@ -26,6 +26,7 @@ fn unique_temp_dir(name: &str) -> TestConfigDir {
 fn test_ssh_build_context(root: &Path) -> SshSessionConfigBuildContext {
     let store = blocking_test_store(root);
     SshSessionConfigBuildContext {
+        relay_policy: Default::default(),
         attempt: Default::default(),
         store: store.clone(),
         host_key_policy: "accept".to_string(),
@@ -798,6 +799,27 @@ fn login_identity_policy_is_reloaded_for_ssh_mosh_and_each_jump_host() {
         let jump = config.proxy_jump.as_ref().unwrap();
         assert_eq!(jump.agent_auth_policy, jump_policy);
         assert!(jump.agent_auth);
+    }
+}
+
+#[test]
+fn ssh_shells_can_receive_later_docker_relay_changes() {
+    let dir = unique_temp_dir("relay-opt-in");
+    let context = test_ssh_build_context(dir.path());
+    context
+        .relay_policy
+        .publish(nyaterm_core::models::settings::DockerRelaySettings {
+            enabled: true,
+            ..Default::default()
+        });
+    for mode in ["auto", "disabled", "direct", "relay"] {
+        let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+            "id":"test","name":"SSH","type":"ssh","host":"example.test","username":"user","auth":{"mode":"none"},
+            "docker_relay_strategy":mode
+        })).unwrap();
+        let config =
+            build_ssh_session_config_with_context(&connection, &mut Vec::new(), &context).unwrap();
+        assert!(config.docker_relay.is_some());
     }
 }
 

@@ -19,6 +19,7 @@ use crate::models::{SettingsControlHost, SettingsSelect};
 
 pub enum TerminalGeneralAction {
     ToggleBell,
+    ToggleDockerRelay,
     ToggleTabBell,
     ToggleTabActivity,
     ToggleTaskbarFlash,
@@ -63,11 +64,72 @@ pub fn render_terminal_general_settings_section(
         .gap_6()
         .child(slots.local_shell)
         .child(behavior_section)
+        .child(render_docker_relay_section(
+            palette,
+            content_width,
+            summary,
+            host,
+            on_action,
+        ))
         .child(encoding_section)
         .child(action_links_section)
         .child(slots.keyword_highlights)
         .child(slots.recording)
         .into_any_element()
+}
+
+fn render_docker_relay_section(
+    palette: ThemePalette,
+    content_width: f32,
+    summary: &AppSettingsSummary,
+    host: &mut dyn SettingsControlHost,
+    on_action: TerminalGeneralHandler,
+) -> AnyElement {
+    let proxy = host.text_input_box("settings.docker-relay.proxy", false);
+    let rows = settings_preference_rows(palette)
+        .child(
+            host.wrap_search_item(
+                "settings.dockerRelayEnable",
+                settings_preference_toggle_row(
+                    palette,
+                    content_width,
+                    t!("settings.dockerRelayEnable"),
+                    None,
+                    settings_switch(
+                        palette,
+                        "general-docker-relay-enable",
+                        summary.docker_relay.enabled,
+                        move |_, window, cx| {
+                            on_action(TerminalGeneralAction::ToggleDockerRelay, window, cx)
+                        },
+                    ),
+                )
+                .into_any_element(),
+            ),
+        )
+        .child(
+            host.wrap_search_item(
+                "settings.dockerRelayProxy",
+                settings_preference_row(
+                    palette,
+                    content_width,
+                    t!("settings.dockerRelayProxy"),
+                    None,
+                    settings_input_control(proxy),
+                )
+                .into_any_element(),
+            ),
+        );
+    host.wrap_search_item(
+        "settings.dockerRelay",
+        settings_preference_section(
+            palette,
+            Some(t!("settings.dockerRelay")),
+            Some(t!("settings.dockerRelayDesc")),
+            rows,
+        )
+        .into_any_element(),
+    )
 }
 
 fn render_session_behavior_section(
@@ -127,6 +189,9 @@ fn render_session_behavior_section(
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             on_action(
                 match action {
+                    TerminalGeneralAction::ToggleDockerRelay => {
+                        TerminalGeneralAction::ToggleDockerRelay
+                    }
                     TerminalGeneralAction::ToggleBell => TerminalGeneralAction::ToggleBell,
                     TerminalGeneralAction::ToggleTabBell => TerminalGeneralAction::ToggleTabBell,
                     TerminalGeneralAction::ToggleTabActivity => {

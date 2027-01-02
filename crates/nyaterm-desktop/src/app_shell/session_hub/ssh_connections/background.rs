@@ -31,13 +31,17 @@ struct EntryState {
 }
 
 pub(crate) struct BackgroundConnectionLease {
+    // The transport can be pooled across windows. Keep policy scoped to the caller.
+    relay: Option<nyaterm_transport::DockerRelayBinding>,
     entry: Arc<Entry>,
     pub(crate) connection: SshConnectionLease,
 }
 
 impl BackgroundConnectionLease {
     pub(crate) fn config(&self) -> SshSessionConfig {
-        self.entry.config.clone()
+        let mut config = self.entry.config.clone();
+        config.docker_relay = self.relay.clone();
+        config
     }
 }
 
@@ -115,6 +119,8 @@ impl SshConnectionPool {
         if cancellation.is_cancelled() || Instant::now() >= deadline {
             anyhow::bail!("Background SSH acquisition cancelled or timed out");
         }
+        let mut config = config;
+        let relay = config.docker_relay.take();
         let (entry, create, retired) = {
             let mut entries = self
                 .inner
@@ -206,7 +212,11 @@ impl SshConnectionPool {
                 state.users += 1;
                 state.idle_since = None;
                 drop(state);
-                return Ok(BackgroundConnectionLease { entry, connection });
+                return Ok(BackgroundConnectionLease {
+                    entry,
+                    connection,
+                    relay,
+                });
             }
             if state.failed {
                 state.waiters -= 1;
@@ -323,6 +333,32 @@ mod tests {
             ..Default::default()
         };
         assert!(!super::same_config(&strict_jump, &legacy_jump));
+    }
+
+    #[test]
+    fn docker_relay_binding_is_scoped_to_the_lease() {
+        let pool = SshConnectionPool::default();
+        let count = Arc::new(AtomicUsize::new(0));
+        let closed = Arc::new(AtomicUsize::new(0));
+        let config = SshSessionConfig {
+            docker_relay: Some(nyaterm_transport::DockerRelayBinding {
+                enabled: Arc::new(|| true),
+                attach: Arc::new(|_, _| Ok(None)),
+            }),
+            ..Default::default()
+        };
+        let first = acquire(&pool, "saved", config, "policy", &count, &closed);
+        let second = acquire(
+            &pool,
+            "saved",
+            SshSessionConfig::default(),
+            "policy",
+            &count,
+            &closed,
+        );
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert!(first.config().docker_relay.is_some());
+        assert!(second.config().docker_relay.is_none());
     }
 
     #[test]
