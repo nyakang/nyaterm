@@ -425,6 +425,7 @@ forward_app_action!(
     toggle_confirm_on_close,
     toggle_credential_autofill,
     toggle_cursor_blink,
+    toggle_docker_relay,
     toggle_bold_default_foreground,
     toggle_interaction_alternate_scroll,
     toggle_disable_alternate_screen,

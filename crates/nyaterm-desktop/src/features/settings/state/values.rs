@@ -69,6 +69,20 @@ impl SettingsFeatureState {
         self.summary.language = language.to_string();
         crate::i18n::apply_locale(&self.summary.language);
     }
+
+    pub(in crate::features) fn update_docker_relay(
+        &mut self,
+        update: impl FnOnce(&mut nyaterm_core::models::settings::DockerRelaySettings),
+    ) -> bool {
+        let mut next = self.summary.docker_relay.clone();
+        update(&mut next);
+        next = next.normalized();
+        if next == self.summary.docker_relay {
+            return false;
+        }
+        self.summary.docker_relay = next;
+        true
+    }
     pub(in crate::features) fn set_startup_mode(
         &mut self,
         mode: nyaterm_core::models::startup::StartupMode,

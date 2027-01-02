@@ -69,7 +69,17 @@ fn save_editor_connection(
     };
     if let Some(previous) = previous {
         persisted.last_used_at_ms = previous.last_used_at_ms;
-        persisted.extensions = previous.extensions;
+        // Only write the relay key when the switch actually changed. Preserving
+        // the previous extension map avoids injecting "disabled" into existing
+        // connections that never opted in.
+        if previous.extensions.docker_relay_enabled() == persisted.extensions.docker_relay_enabled()
+        {
+            persisted.extensions = previous.extensions;
+        } else {
+            persisted
+                .extensions
+                .merge_missing_from(&previous.extensions);
+        }
         persisted.asset = previous.asset;
     }
     if let Some(group) = pending_group {
@@ -346,6 +356,7 @@ impl NyaTermApp {
             backspace_mode: "del".to_string(),
             encoding: String::new(),
             allow_short_rsa_host_keys: false,
+            docker_relay_enabled: false,
             ssh_compatibility_mode: false,
             ssh_profile: Default::default(),
             terminal_type: None,

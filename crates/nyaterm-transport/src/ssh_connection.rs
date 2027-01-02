@@ -68,6 +68,7 @@ pub(crate) struct SshMultiplexInner {
 pub(crate) struct ForwardedTcpIpDispatch {
     pub(crate) fallback: Option<tokio_mpsc::Sender<ForwardedTcpIpChannel>>,
     pub(crate) by_listener: HashMap<(String, u32), tokio_mpsc::Sender<ForwardedTcpIpChannel>>,
+    pub(crate) unix: HashMap<String, tokio_mpsc::Sender<russh::ChannelStream<client::Msg>>>,
 }
 
 pub(crate) struct X11Registration {
@@ -308,6 +309,61 @@ impl SshMultiplexHandle {
         self.inner.target.clone()
     }
 
+    /// Open an independent data channel to a previously resolved Unix endpoint.
+    pub async fn open_unix_stream(
+        &self,
+        path: &str,
+    ) -> anyhow::Result<russh::ChannelStream<client::Msg>> {
+        anyhow::ensure!(
+            path.starts_with('/') && !path.contains('\0'),
+            "invalid socket path"
+        );
+        let channel = self
+            .inner
+            .target
+            .lock()
+            .await
+            .channel_open_direct_streamlocal(path)
+            .await?;
+        Ok(channel.into_stream())
+    }
+
+    /// The caller owns the private parent directory and its filesystem cleanup.
+    pub async fn forward_unix_socket(&self, path: String) -> anyhow::Result<RemoteUnixListener> {
+        anyhow::ensure!(
+            path.starts_with('/') && !path.contains('\0') && path.len() < 104,
+            "invalid socket path"
+        );
+        let (sender, receiver) = tokio_mpsc::channel(32);
+        let mut registry = self.inner.forwarded_tcpip.lock().await;
+        anyhow::ensure!(
+            !registry.unix.contains_key(&path),
+            "socket already registered"
+        );
+        registry.unix.insert(path.clone(), sender);
+        drop(registry);
+        let (shutdown, stopped) = tokio::sync::oneshot::channel();
+        let (ready, result) = tokio::sync::oneshot::channel();
+        let target = self.target_handle();
+        let dispatch = self.forwarded_tcpip_registry();
+        let worker = self.runtime_handle().spawn(async move {
+            let opened = target.lock().await.streamlocal_forward(&path).await;
+            let active = opened.is_ok();
+            let _ = ready.send(opened);
+            if active {
+                let _ = stopped.await;
+                let _ = target.lock().await.cancel_streamlocal_forward(&path).await;
+            }
+            dispatch.lock().await.unix.remove(&path);
+        });
+        result.await??;
+        Ok(RemoteUnixListener {
+            receiver,
+            shutdown,
+            worker,
+        })
+    }
+
     pub(crate) fn forwarded_tcpip_registry(&self) -> ForwardedTcpIpRegistry {
         self.inner.forwarded_tcpip.clone()
     }
@@ -341,6 +397,24 @@ impl SshMultiplexHandle {
             anyhow::bail!("SSH multiplex handle is closed");
         }
         self.inner.runtime.block_on(operation)
+    }
+}
+
+pub struct RemoteUnixListener {
+    receiver: tokio_mpsc::Receiver<russh::ChannelStream<client::Msg>>,
+    shutdown: tokio::sync::oneshot::Sender<()>,
+    worker: tokio::task::JoinHandle<()>,
+}
+
+impl RemoteUnixListener {
+    pub async fn accept(&mut self) -> Option<russh::ChannelStream<client::Msg>> {
+        self.receiver.recv().await
+    }
+
+    pub async fn close(self) -> anyhow::Result<()> {
+        let _ = self.shutdown.send(());
+        self.worker.await?;
+        Ok(())
     }
 }
 
@@ -528,6 +602,7 @@ pub(crate) fn open_authenticated_ssh_handle_with_channel_senders(
     let forwarded_tcpip = forwarded_tcpip_tx.map(|tx| {
         Arc::new(tokio::sync::Mutex::new(ForwardedTcpIpDispatch {
             fallback: Some(tx),
+            unix: HashMap::new(),
             by_listener: HashMap::new(),
         }))
     });
@@ -967,6 +1042,29 @@ impl client::Handler for SshClientHandler {
             Ok(SshHostKeyDecision::Accept) => Ok(true),
             Ok(SshHostKeyDecision::Reject(_)) | Err(_) => Ok(false),
         }
+    }
+
+    async fn server_channel_open_forwarded_streamlocal(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        path: &str,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        if let Some(registry) = &self.forwarded_tcpip {
+            let sender = registry.lock().await.unix.get(path).cloned();
+            if let Some(sender) = sender
+                && let Ok(slot) = sender.try_reserve()
+            {
+                reply.accept().await;
+                slot.send(channel.into_stream());
+                return Ok(());
+            }
+        }
+        reply
+            .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
+            .await;
+        Ok(())
     }
 
     async fn server_channel_open_forwarded_tcpip(

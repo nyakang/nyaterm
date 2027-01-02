@@ -23,6 +23,7 @@ struct PresentedApproval {
     request_id: String,
     handle: NyaDialogHandle,
     text: NyaTextState,
+    sudo_pull: bool,
     // A client may reuse its request ID immediately after cancellation. Retain
     // the displayed request's liveness so that cannot authorize its replacement.
     cancellation: CancellationToken,
@@ -166,6 +167,10 @@ impl NyaTermApp {
             request_id: request.request_id,
             handle,
             text,
+            sudo_pull: view
+                .command
+                .as_deref()
+                .is_some_and(nyaterm_core::docker_command::needs_sudo_approval),
             cancellation: view.cancellation,
         });
         cx.notify();
@@ -269,6 +274,14 @@ impl NyaTermApp {
                     ),
             )
             .child(detail_row(t!("ai.mcp.risk"), risk));
+        if current.sudo_pull {
+            body = body.child(
+                div()
+                    .debug_selector(|| "mcp-sudo-pull-notice".into())
+                    .text_color(rgb(palette.danger))
+                    .child(nyaterm_core::docker_command::SUDO_NOTICE),
+            );
+        }
         if request.destructive {
             body = body.child(
                 div()

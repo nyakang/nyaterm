@@ -82,6 +82,7 @@ fn test_config() -> SshSessionConfig {
         x11_forwarding: false,
         x11_display: String::new(),
         x11_provider: None,
+        docker_relay: None,
         x11_connection: None,
         encoding: "UTF-8".to_string(),
         ssh_algorithms: env::var_os("NYATERM_TEST_SFTP_GM").map(|_| {

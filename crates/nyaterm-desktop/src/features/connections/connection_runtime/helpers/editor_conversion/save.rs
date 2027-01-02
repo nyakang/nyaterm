@@ -291,7 +291,12 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
     };
 
     Ok(SavedConnection {
-        extensions: Default::default(),
+        extensions: if editor.kind == ConnectionKindTab::Ssh {
+            nyaterm_core::models::sessions::ConnectionExtensions::default()
+                .with_docker_relay_enabled(editor.docker_relay_enabled)
+        } else {
+            Default::default()
+        },
         tags: editor.tags.clone(),
         id: editor.id.clone().unwrap_or_else(uuid),
         name,

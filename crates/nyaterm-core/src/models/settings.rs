@@ -2,6 +2,36 @@ pub mod action_layout;
 pub mod connection_type_layout;
 pub mod panel_visibility;
 
+/// Only the switch and the local egress URL are user preferences.
+/// Preserve legacy local allowlists and unknown fields when saving.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct DockerRelaySettings {
+    #[serde(rename = "auto_enable", alias = "enabled")]
+    pub enabled: bool,
+    pub proxy: crate::secret::SecretString,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub approved_registries: Vec<String>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl std::fmt::Debug for DockerRelaySettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DockerRelaySettings")
+            .field("enabled", &self.enabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DockerRelaySettings {
+    pub fn normalized(&self) -> Self {
+        let mut out = self.clone();
+        out.proxy = self.proxy.trim().into();
+        out
+    }
+}
+
 /// Display policy only; applications retain control of the terminal's VT modes.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -805,6 +835,8 @@ pub struct AppSettingsSummary {
     #[serde(default = "default_browser_max_live_tabs")]
     pub browser_max_live_tabs: u8,
     #[serde(default)]
+    pub docker_relay: DockerRelaySettings,
+    #[serde(default)]
     pub connection_type_layout: connection_type_layout::ConnectionTypeLayout,
     #[serde(default)]
     pub action_layouts: action_layout::ActionLayouts,
@@ -1164,6 +1196,7 @@ impl Default for AppSettingsSummary {
             confirm_on_close: true,
             open_new_connection_after_save: false,
             browser_max_live_tabs: default_browser_max_live_tabs(),
+            docker_relay: DockerRelaySettings::default(),
             connection_type_layout: Default::default(),
             action_layouts: Default::default(),
             enable_screen_lock: false,

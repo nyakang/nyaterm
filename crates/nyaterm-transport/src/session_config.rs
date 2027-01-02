@@ -373,6 +373,28 @@ impl Default for SftpSettings {
     }
 }
 
+/// A fresh endpoint is acquired for each supported interactive shell.
+/// The owner is kept by the worker, never by saved/restart configuration.
+pub struct DockerShellEndpoint {
+    pub initially_enabled: bool,
+    pub status: tokio::sync::watch::Receiver<crate::session_notice::DockerRelayStatus>,
+    pub route: String,
+    pub lease: std::sync::Arc<dyn Send + Sync>,
+}
+#[derive(Clone)]
+pub struct DockerRelayBinding {
+    pub enabled: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    pub attach: DockerRelayFactory,
+}
+pub type DockerRelayFactory = std::sync::Arc<
+    dyn Fn(
+            SshSessionConfig,
+            Option<crate::SshMultiplexHandle>,
+        ) -> anyhow::Result<Option<DockerShellEndpoint>>
+        + Send
+        + Sync,
+>;
+
 #[derive(Clone)]
 pub struct SshSessionConfig {
     pub runtime_mode: nyaterm_core::models::ssh_runtime::SshRuntimeMode,
@@ -416,6 +438,8 @@ pub struct SshSessionConfig {
     pub sftp: SftpSettings,
     /// Install shell semantic markers for terminal row highlighting.
     pub terminal_shell_integration: bool,
+    /// Session-local endpoint, never persisted.
+    pub docker_relay: Option<DockerRelayBinding>,
     pub deferred_pty: bool,
     pub post_login: Option<nyaterm_core::models::sessions::ConnectionPostLogin>,
     /// Seconds between SSH keepalive packets. Zero disables keepalive.
@@ -937,6 +961,7 @@ impl Default for SshSessionConfig {
             ssh_algorithms: None,
             sftp: SftpSettings::default(),
             terminal_shell_integration: true,
+            docker_relay: None,
             post_login: None,
             deferred_pty: false,
             keep_alive_interval_secs: 30,

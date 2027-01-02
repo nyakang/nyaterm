@@ -835,6 +835,23 @@ impl ConnectionStore {
                 )
                 .min(u16::from(u8::MAX)) as u8,
             ),
+            docker_relay: {
+                let mut relay =
+                    json_path(&value, &["general", "docker_relay"])
+                        .cloned()
+                        .map(
+                            serde_json::from_value::<
+                                nyaterm_core::models::settings::DockerRelaySettings,
+                            >,
+                        )
+                        .transpose()?
+                        .unwrap_or_default();
+                if let Some(token) = relay.proxy.strip_prefix("nyaterm-relay-v1:") {
+                    let crypto = CredentialCrypto::new(self.portable_key_path.clone(), None);
+                    relay.proxy = crypto.decrypt_settings_secret(token)?.into();
+                }
+                relay.normalized()
+            },
             enable_screen_lock: json_bool(
                 &value,
                 &["security", "enable_startup_lock"],
@@ -2095,6 +2112,15 @@ impl ConnectionStore {
             &["general", "action_layouts"],
             serde_json::to_value(&settings.action_layouts)?,
         );
+        set_nested_json_value(&mut value, &["general", "docker_relay"], {
+            let mut relay = settings.docker_relay.normalized();
+            if !relay.proxy.is_empty() {
+                let crypto = CredentialCrypto::new(self.portable_key_path.clone(), None);
+                let token = crypto.encrypt_settings_secret(relay.proxy.expose_secret())?;
+                relay.proxy = format!("nyaterm-relay-v1:{token}").into();
+            }
+            serde_json::to_value(relay)?
+        });
         // Validate the existing layout before replacing any user preferences.
         if let Some(layout) = json_path(&value, &["general", "connection_type_layout"]) {
             serde_json::from_value::<
@@ -3351,6 +3377,51 @@ mod language_tests {
         assert!(!language_configured(&json!({"ui": {"language": 1}})));
         assert!(language_configured(&json!({"ui": {"language": "en"}})));
         assert!(language_configured(&json!({"ui": {"language": "zh-CN"}})));
+    }
+
+    #[test]
+    fn docker_relay_general_settings_round_trip_and_normalize() {
+        let dir = TestTempDir::new("nyaterm-docker-relay-settings");
+        let store = ConnectionStore::open(dir.path()).unwrap();
+        assert_eq!(
+            store.load_app_settings_summary().unwrap().docker_relay,
+            nyaterm_core::models::settings::DockerRelaySettings::default()
+        );
+        let mut settings = store.load_app_settings_summary().unwrap();
+        settings.docker_relay = nyaterm_core::models::settings::DockerRelaySettings {
+            enabled: true,
+            proxy: " http://proxy.example:8080 ".into(),
+            approved_registries: vec!["registry.internal:5000".into()],
+            ..Default::default()
+        };
+        let saved = store.save_general_settings(&settings).unwrap();
+        assert!(
+            !store
+                .load_settings_value()
+                .unwrap()
+                .to_string()
+                .contains("proxy.example:8080")
+        );
+        assert_eq!(saved.docker_relay.proxy, "http://proxy.example:8080");
+        assert_eq!(
+            store.load_app_settings_summary().unwrap().docker_relay,
+            settings.docker_relay.normalized()
+        );
+
+        store
+            .save_settings_value(&json!({
+                "general": {
+                    "docker_relay": {
+                        "strategy": "invalid",
+                        "network": "invalid",
+                        "cache_limit_mib": 10
+                    }
+                }
+            }))
+            .unwrap();
+        let normalized = store.load_app_settings_summary().unwrap().docker_relay;
+        assert!(!normalized.enabled);
+        assert_eq!(normalized.extra["cache_limit_mib"], 10);
     }
 }
 
